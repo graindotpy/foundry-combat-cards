@@ -1,0 +1,17 @@
+{
+  "id": "grainserver-combat-cards",
+  "title": "[Grainserver] Combat Cards",
+  "description": "Rolls the damage as soon as you attack, hit or miss, and shows the attack, the damage by type and who it hit on one tidy chat card.",
+  "version": "0.1.0",
+  "authors": [{ "name": "graindotpy" }],
+  "compatibility": { "minimum": "14", "verified": "14.371", "maximum": "14" },
+  "relationships": {
+    "systems": [{ "id": "dnd5e", "type": "system", "compatibility": { "minimum": "6.1.0", "verified": "6.1.2" } }]
+  },
+  "esmodules": ["scripts/main.mjs"],
+  "styles": ["styles/combat-cards.css"],
+  "languages": [{ "lang": "en", "name": "English", "path": "lang/en.json" }],
+  "url": "https://github.com/graindotpy/foundry-combat-cards",
+  "manifest": "https://github.com/graindotpy/foundry-combat-cards/releases/latest/download/module.json",
+  "download": "https://github.com/graindotpy/foundry-combat-cards/releases/latest/download/grainserver-combat-cards.zip"
+}

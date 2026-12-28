@@ -1,0 +1,146 @@
+/** The module's decisions, free of Foundry globals so `npm test` covers them. */
+export const MODULE_ID = "grainserver-combat-cards";
+
+/* -------------------------------------------- */
+/*  Which messages belong together              */
+/* -------------------------------------------- */
+
+/**
+ * @typedef {object} Link
+ * @property {string} id
+ * @property {string|null} origin   The usage message it came from.
+ * @property {number} time
+ * @property {string} [attack]      Damage only: the attack this module rolled it for.
+ */
+
+/**
+ * The attack a damage message belongs to: the one it was rolled for, or else (rolled with dnd5e's own button) the
+ * latest attack of the same use before it, as dnd5e itself reckons.
+ * @param {Link} damage
+ * @param {Link[]} attacks
+ * @returns {string|null}
+ */
+export function attackOf(damage, attacks) {
+  if ( damage.attack ) return attacks.some(a => a.id === damage.attack) ? damage.attack : null;
+  if ( !damage.origin ) return null;
+  let found = null;
+  for ( const attack of attacks ) {
+    if ( (attack.origin !== damage.origin) || (attack.time > damage.time) ) continue;
+    if ( !found || (attack.time >= found.time) ) found = attack;
+  }
+  return found?.id ?? null;
+}
+
+/** The damage messages of one attack, oldest first. */
+export function damagesOf(attackId, damages, attacks) {
+  return damages.filter(d => attackOf(d, attacks) === attackId).sort((a, b) => a.time - b.time);
+}
+
+/**
+ * The messages that go when an attack's card is deleted: its damage, and the usage if nothing else was rolled from it.
+ * @param {Link} attack
+ * @param {{ attacks: Link[], damages: Link[], others: Link[] }} linked  Everything from the same use, this attack left
+ *                                                                       out of `attacks`.
+ */
+export function deletedWith(attack, { attacks, damages, others }) {
+  const own = damagesOf(attack.id, damages, [...attacks, attack]).map(d => d.id);
+  const rest = attacks.length || others.length || (damages.length > own.length);
+  return rest || !attack.origin ? own : [...own, attack.origin];
+}
+
+/* -------------------------------------------- */
+/*  What the card says                          */
+/* -------------------------------------------- */
+
+/**
+ * Split an attack total into the d20 that counted, the ones that didn't, other dice and the flat bonus.
+ * @param {object} roll
+ * @param {number} roll.total
+ * @param {{ result: number, active: boolean }[]} roll.d20   Results of the d20.
+ * @param {{ total: number, formula: string }[]|null} roll.dice  Other dice, signed. Null when it can't be split.
+ * @returns {{ kept: number, dropped: number[], dice: { total: number, formula: string }[], bonus: number }}
+ */
+export function splitAttack({ total, d20, dice }) {
+  const kept = d20.filter(r => r.active).reduce((sum, r) => sum + r.result, 0);
+  const extra = dice ?? [];
+  return {
+    kept, dropped: d20.filter(r => !r.active).map(r => r.result), dice: extra,
+    bonus: total - kept - extra.reduce((sum, d) => sum + d.total, 0)
+  };
+}
+
+/**
+ * How an attack did against one target.
+ * @returns {"critical"|"fumble"|"hit"|"miss"|null}  Null when the viewer may not know.
+ */
+export function outcome({ isMiss, isCritical, isFumble, showResult }) {
+  if ( !showResult ) return null;
+  if ( isMiss ) return isFumble ? "fumble" : "miss";
+  return isCritical ? "critical" : "hit";
+}
+
+/** Whether the damage is drawn faded: it missed everyone it was aimed at, and the viewer may know that. */
+export function missedAll(outcomes) {
+  return !!outcomes.length && outcomes.every(o => (o === "miss") || (o === "fumble"));
+}
+
+/** A formula for people: no flavours or leading plus, and one flat number at the end. */
+export function tidyFormula(formula) {
+  const plain = String(formula ?? "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
+  if ( !/^[+-]?\s*[^+\-*/%(){}\s]+(\s*[+-]\s*[^+\-*/%(){}\s]+)*$/.test(plain) ) return plain.replace(/^\+\s*/, "");
+  let flat = 0;
+  let text = "";
+  for ( const [, sign, term] of plain.matchAll(/([+-]?)\s*([^+\-\s]+)/g) ) {
+    if ( /^\d+(\.\d+)?$/.test(term) ) flat += (sign === "-" ? -1 : 1) * Number(term);
+    else text += text ? ` ${sign || "+"} ${term}` : `${sign === "-" ? "-" : ""}${term}`;
+  }
+  if ( !text ) return String(flat);
+  if ( flat ) text += ` ${flat < 0 ? "-" : "+"} ${Math.abs(flat)}`;
+  return text;
+}
+
+/**
+ * Damage types a target takes less or more of, from the result of dnd5e's `calculateDamage`.
+ * @param {{ type: string, active?: object }[]} damages
+ * @returns {{ immunity: string[], resistance: string[], vulnerability: string[] }}
+ */
+export function traitsApplied(damages) {
+  const found = { immunity: [], resistance: [], vulnerability: [] };
+  for ( const { type, active = {} } of damages ?? [] ) {
+    const sources = [active.type, active.all, ...Object.values(active.special ?? {})];
+    for ( const [trait, types] of Object.entries(found) ) {
+      if ( type && sources.some(s => s?.[trait]) && !types.includes(type) ) types.push(type);
+    }
+  }
+  return found;
+}
+
+/* -------------------------------------------- */
+/*  Applied damage                              */
+/* -------------------------------------------- */
+
+/** An actor's uuid as the key of its entry in a flag: dots would make a path of it. */
+export const entryKey = uuid => String(uuid).replaceAll(".", "-");
+
+/** Hit points lost (negative when gained) between two readings. */
+export function hpLost(before, after) {
+  return { value: before.value - after.value, temp: before.temp - after.temp, tempmax: before.tempmax - after.tempmax };
+}
+
+/** Add what was just applied to what was applied to the same creature before. */
+export function addApplied(previous, { uuid, name, amount, lost }) {
+  const sum = key => (previous?.lost?.[key] ?? 0) + lost[key];
+  return {
+    uuid, name, amount: (previous?.amount ?? 0) + amount,
+    lost: { value: sum("value"), temp: sum("temp"), tempmax: sum("tempmax") }
+  };
+}
+
+/** The hit points a creature gets back when its damage is undone. */
+export function undoHp(hp, lost) {
+  const tempmax = hp.tempmax + lost.tempmax;
+  const max = hp.max + lost.tempmax;
+  return {
+    value: Math.max(0, Math.min(max, hp.value + lost.value)), temp: Math.max(0, hp.temp + lost.temp), tempmax
+  };
+}

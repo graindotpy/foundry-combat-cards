@@ -1,0 +1,91 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { attackOf, damagesOf, deletedWith, splitAttack, outcome, missedAll, tidyFormula, traitsApplied, entryKey, hpLost,
+  addApplied, undoHp } from "../scripts/rules.mjs";
+
+const A1 = { id: "a1", origin: "u", time: 10 }, A2 = { id: "a2", origin: "u", time: 20 };
+
+test("damage rolled for an attack belongs to it, whatever came later", () => {
+  assert.equal(attackOf({ id: "d", origin: "u", time: 30, attack: "a1" }, [A1, A2]), "a1");
+});
+test("damage of a deleted attack belongs to no other", () => {
+  assert.equal(attackOf({ id: "d", origin: "u", time: 30, attack: "gone" }, [A1, A2]), null);
+});
+test("damage from dnd5e's button belongs to the latest attack before it", () => {
+  assert.equal(attackOf({ id: "d", origin: "u", time: 30 }, [A2, A1]), "a2");
+  assert.equal(attackOf({ id: "d", origin: "u", time: 15 }, [A2, A1]), "a1");
+  assert.equal(attackOf({ id: "d", origin: "u", time: 20 }, [A1, A2]), "a2");
+  assert.equal(attackOf({ id: "d", origin: "u", time: 5 }, [A1, A2]), null);
+  assert.equal(attackOf({ id: "d", origin: "other", time: 30 }, [A1, A2]), null);
+  assert.equal(attackOf({ id: "d", origin: null, time: 30 }, [{ id: "a", origin: null, time: 1 }]), null);
+});
+test("an attack's damage comes oldest first", () => {
+  const damages = [{ id: "d2", origin: "u", time: 40 }, { id: "d1", origin: "u", time: 30, attack: "a2" }, { id: "d0", origin: "u", time: 12 }];
+  assert.deepEqual(damagesOf("a2", damages, [A1, A2]).map(d => d.id), ["d1", "d2"]);
+  assert.deepEqual(damagesOf("a1", damages, [A1, A2]).map(d => d.id), ["d0"]);
+});
+test("deleting a card takes its damage, and the usage with the last one", () => {
+  const d1 = { id: "d1", origin: "u", time: 11, attack: "a1" }, d2 = { id: "d2", origin: "u", time: 21, attack: "a2" };
+  assert.deepEqual(deletedWith(A1, { attacks: [A2], damages: [d1, d2], others: [] }), ["d1"]);
+  assert.deepEqual(deletedWith(A2, { attacks: [], damages: [d2], others: [] }), ["d2", "u"]);
+  assert.deepEqual(deletedWith(A2, { attacks: [], damages: [d2], others: [{ id: "s", origin: "u", time: 9 }] }), ["d2"]);
+  assert.deepEqual(deletedWith(A2, { attacks: [], damages: [d1, d2], others: [] }), ["d2"]);
+  assert.deepEqual(deletedWith({ id: "a", origin: null, time: 1 }, { attacks: [], damages: [], others: [] }), []);
+});
+
+test("an attack total splits into die, other dice and bonus", () => {
+  assert.deepEqual(splitAttack({ total: 23, d20: [{ result: 10, active: true }], dice: [] }), { kept: 10, dropped: [], dice: [], bonus: 13 });
+  assert.deepEqual(splitAttack({ total: 27, d20: [{ result: 4, active: false }, { result: 15, active: true }], dice: [{ total: 3, formula: "1d4" }] }),
+    { kept: 15, dropped: [4], dice: [{ total: 3, formula: "1d4" }], bonus: 9 });
+  assert.equal(splitAttack({ total: 5, d20: [{ result: 9, active: true }], dice: [{ total: -4, formula: "1d4" }] }).bonus, 0);
+  assert.equal(splitAttack({ total: 12, d20: [{ result: 9, active: true }], dice: null }).bonus, 3);
+});
+test("the outcome is only told to those who may know", () => {
+  const roll = { isMiss: false, isCritical: false, isFumble: false, showResult: true };
+  assert.equal(outcome(roll), "hit");
+  assert.equal(outcome({ ...roll, isCritical: true }), "critical");
+  assert.equal(outcome({ ...roll, isMiss: true }), "miss");
+  assert.equal(outcome({ ...roll, isMiss: true, isFumble: true }), "fumble");
+  assert.equal(outcome({ ...roll, isMiss: true, isCritical: true }), "miss");
+  assert.equal(outcome({ ...roll, showResult: false }), null);
+});
+test("damage fades only when everyone was missed", () => {
+  assert.equal(missedAll(["miss", "fumble"]), true);
+  assert.equal(missedAll(["miss", "hit"]), false);
+  assert.equal(missedAll([null]), false);
+  assert.equal(missedAll([]), false);
+});
+test("formulas read like a person wrote them", () => {
+  assert.equal(tidyFormula("+ 4d6"), "4d6");
+  assert.equal(tidyFormula("+ 2d6[slashing] + 4 + 1"), "2d6 + 5");
+  assert.equal(tidyFormula("2d6 + 4 - 6"), "2d6 - 2");
+  assert.equal(tidyFormula("2d6 + 1d8 - 1d4"), "2d6 + 1d8 - 1d4");
+  assert.equal(tidyFormula("5 + 2"), "7");
+  assert.equal(tidyFormula("+ (2d6 + 3) * 2"), "(2d6 + 3) * 2");
+  assert.equal(tidyFormula("2d6r<3 + 2"), "2d6r<3 + 2");
+  assert.equal(tidyFormula(null), "");
+});
+test("what a target resists is read from dnd5e's result", () => {
+  assert.deepEqual(traitsApplied([
+    { type: "poison", active: { type: { immunity: true } } }, { type: "fire", active: { all: { resistance: true } } },
+    { type: "slashing", active: { special: { silver: { resistance: true } } } }, { type: "cold", active: { type: { vulnerability: true }, multiplier: 2 } },
+    { type: "cold", active: { type: { vulnerability: true } } }, { type: "acid", active: { type: { modification: true } } }, { type: "force" }
+  ]), { immunity: ["poison"], resistance: ["fire", "slashing"], vulnerability: ["cold"] });
+  assert.deepEqual(traitsApplied(null), { immunity: [], resistance: [], vulnerability: [] });
+});
+
+test("applied damage adds up and undoes", () => {
+  assert.equal(entryKey("Scene.a.Token.b.Actor.c"), "Scene-a-Token-b-Actor-c");
+  const lost = hpLost({ value: 30, temp: 5, tempmax: 0 }, { value: 21, temp: 0, tempmax: 0 });
+  assert.deepEqual(lost, { value: 9, temp: 5, tempmax: 0 });
+  const first = addApplied(null, { uuid: "x", name: "X", amount: 14, lost });
+  assert.deepEqual(first, { uuid: "x", name: "X", amount: 14, lost });
+  const second = addApplied(first, { uuid: "x", name: "X", amount: 7, lost: { value: 7, temp: 0, tempmax: 0 } });
+  assert.deepEqual([second.amount, second.lost.value, second.lost.temp], [21, 16, 5]);
+  assert.deepEqual(undoHp({ value: 14, temp: 0, tempmax: 0, max: 40 }, second.lost), { value: 30, temp: 5, tempmax: 0 });
+});
+test("undoing never goes past the maximum or below zero", () => {
+  assert.equal(undoHp({ value: 38, temp: 0, tempmax: 0, max: 40 }, { value: 9, temp: 0, tempmax: 0 }).value, 40);
+  assert.equal(undoHp({ value: 3, temp: 0, tempmax: 0, max: 40 }, { value: -9, temp: 0, tempmax: 0 }).value, 0);
+  assert.deepEqual(undoHp({ value: 30, temp: 0, tempmax: -10, max: 30 }, { value: 10, temp: 0, tempmax: 10 }), { value: 40, temp: 0, tempmax: 0 });
+});
