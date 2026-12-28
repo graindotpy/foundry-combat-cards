@@ -613,7 +613,15 @@ try {
   await press(ball.usage, ".gscc-toggle");
   const later = await page.evaluate(b => cc.since(b), before);
   const laterCard = await card(later.damage?.[0]);
-  check("damage rolled again much later gets its own card, with the saves", laterCard?.tiles.length === 1 && /Saved 20/.test(row(laterCard, "Knight").text) && /^Apply 12 Full/.test(row(laterCard, "Knight").actions) && !(await card(ball.usage)).note, laterCard);
+  check("damage rolled again much later gets its own card, for who is targeted now", laterCard.tiles.length === 1 && laterCard.targets.length === 1 && !(await card(ball.usage)).note, laterCard);
+  check("which asks for a new save", laterCard.total === "DC15" && /^Save Apply 24/.test(row(laterCard, "Knight").actions), laterCard);
+  await pressAndRoll(later.damage?.[0], '[data-gscc="save"]');
+  const turns = { later: await card(later.damage?.[0]), first: await card(ball.usage) };
+  check("and that save counts there, not on the first card", /Failed 10/.test(row(turns.later, "Knight").text) && /^Apply 24/.test(row(turns.later, "Knight").actions) && /Saved 20/.test(row(turns.first, "Knight").text), turns);
+  await shotCard(later.damage?.[0], "24b-later-turn");
+  await page.evaluate(id => game.messages.get(id).delete(), later.damage?.[0]); await settle(900);
+  const left = await page.evaluate(id => dnd5e.registry.messages.get(id, "save").length, ball.usage);
+  check("deleting the later card deletes its save and keeps the others", left === 2 && /Saved 20/.test(row(await card(ball.usage), "Knight").text), String(left));
   const macro = await page.evaluate(async () => {
     const roll = await new CONFIG.Dice.DamageRoll("3d6 + 2", {}, { type: "fire" }).evaluate();
     const plain = await roll.toMessage({ flavor: "Falling rocks" });

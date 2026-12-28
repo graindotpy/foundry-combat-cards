@@ -1,6 +1,6 @@
 /** [Grainserver] Combat Cards: settings and hooks. */
 import { MODULE_ID } from "./rules.mjs";
-import { isCard, isHidden, hostFor, cardsOf, usageFor, leftovers, refresh, giveUp } from "./links.mjs";
+import { isCard, isHidden, hostsFor, cardsOf, usageFor, leftovers, refresh, giveUp } from "./links.mjs";
 import { onPostRollAttack, onPostUse, onPostAttackConfiguration, onPreRollDamage, onPostBuildDamage, onRenderAttackPopup } from "./auto-damage.mjs";
 import { onPreApplyDamage, onApplyDamage } from "./applied.mjs";
 import { drawCard } from "./card.mjs";
@@ -37,7 +37,7 @@ Hooks.once("init", () => {
   Hooks.on("diceSoNiceRollComplete", id => {
     const message = game.messages.get(id);
     if ( message?.type === "attack" ) refresh(usageFor(message));
-    else if ( message ) refresh(hostFor(message) ?? (isCard(message) ? message : null));
+    else if ( message ) [...hostsFor(message), isCard(message) ? message : null].forEach(refresh);
   });
 });
 
@@ -55,7 +55,7 @@ function onRender(message, html) {
 /** Draw the card that a usage, a save or damage shows up on again. */
 function redrawCardOf(message) {
   if ( message?.type === "usage" ) cardsOf(message).forEach(refresh);
-  else if ( message ) refresh(hostFor(message));
+  else if ( message ) hostsFor(message).forEach(refresh);
 }
 
 /** A deleted card takes its hidden messages with it; a deleted save or damage message goes from its card. */

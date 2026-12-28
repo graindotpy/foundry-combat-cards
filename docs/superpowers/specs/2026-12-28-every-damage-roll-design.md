@@ -30,8 +30,11 @@ should be using those cards".
 - A damage message goes on its attack's card, else on the card of the feature it came from, else it's a card itself. It
   has to come from the same activity: a `[[/damage]]` link in an attack's description is not that attack's damage.
 - The first damage goes on a feature's card however late. Another roll more than two minutes after the last one is taken
-  for a new use (Spirit Guardians on a later turn) and gets its own card at the bottom of the chat, with the saves of the
-  original.
+  for a new use (Spirit Guardians on a later turn) and gets its own card at the bottom of the chat, for the creatures
+  targeted then.
+- Each turn's damage has its own saves. A save rolled from a card is marked with its turn. For one rolled with dnd5e's
+  button it's the latest damage before it, except that a creature's second save within two minutes before the next damage
+  was for that damage.
 - Saves are dnd5e's own, linked to the usage by `system.origin`, so its effects tray, its damage tray and Minions read
   them too. The latest save of each creature counts.
 - "Roll all" skips the popup for each target; one creature's Save button shows it.

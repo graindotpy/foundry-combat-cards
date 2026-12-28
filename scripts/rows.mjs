@@ -1,6 +1,6 @@
 /** A card's rows: a line for each creature with what happened to it and its buttons, and a line for each effect. */
 import { outcome, missedAll, saveMultiplier, takesEffect, traitsApplied, entryKey } from "./rules.mjs";
-import { refresh } from "./links.mjs";
+import { refresh, turnOf } from "./links.mjs";
 import { askedBy, mayRoll, saveOf, savesOf, rollSave } from "./saves.mjs";
 import { preview, appliedFrom, undoable } from "./applied.mjs";
 import { t, h, icon, list, typeConfig, open, actorOf, targetActor } from "./elements.mjs";
@@ -20,10 +20,12 @@ export function rowsOf(host, damage, usage) {
     const rows = host.system.evaluatedTargets.map(target => ({ target, state: judge(host, target), save: null }));
     return rows.sort((a, b) => (a.state && b.state ? a.target.isMiss - b.target.isMiss : 0));
   }
-  const saves = askedBy(usage).length ? savesOf(usage) : [];
+  const saves = askedBy(usage).length ? savesOf(host) : [];
   const targets = new Map();
-  // The damage may have been rolled for other targets than the feature was used on.
-  for ( const target of [...(damage?.system.targets ?? []), ...(usage?.system.targets ?? [])] ) {
+  // The damage may have been rolled for other targets than the feature was used on, and on a later turn it's only them.
+  const aimedAt = damage?.system.targets ?? [];
+  const again = usage && (host !== usage) && aimedAt.length;
+  for ( const target of [...aimedAt, ...(again ? [] : usage?.system.targets ?? [])] ) {
     const key = target.token ?? target.actor;
     if ( !targets.has(key) ) targets.set(key, target);
   }
@@ -151,13 +153,13 @@ const unrolled = ({ rows, usage }) => (mayRoll(usage) ? rows.filter(row => !row.
 
 /** What the target has to save against, and a button for everyone at once. */
 export function drawSave(view, onSave) {
-  const { host, usage, rows } = view;
+  const { usage, rows } = view;
   const asked = askedBy(usage);
   if ( !asked.length ) return null;
   const { abilities } = CONFIG.DND5E;
   const names = new Intl.ListFormat(game.i18n.lang, { type: "disjunction" }).format(asked.map(a => abilities[a.ability]?.label ?? a.ability));
-  const dc = host.type === "usage" ? asked[0].dc : null;
-  const known = Number.isFinite(dc) && host.shouldDisplayChallenge;
+  const { dc } = asked[0];
+  const known = Number.isFinite(dc) && usage.shouldDisplayChallenge;
   const many = unrolled(view).length > 1;
   const loose = !rows.length && mayRoll(usage);
   return h("section.gscc-attack.gscc-save", {},
@@ -173,13 +175,14 @@ export function drawSave(view, onSave) {
  */
 export async function rollSaves(view, event) {
   const rows = unrolled(view);
+  const turn = turnOf(view.host, view.usage);
   if ( rows.length ) {
-    for ( const { target } of rows ) await rollSave(view.usage, target, { event, popup: false });
+    for ( const { target } of rows ) await rollSave(view.usage, target, { event, popup: false, turn });
     return;
   }
   const tokens = (canvas.tokens?.controlled ?? []).filter(token => token.actor?.isOwner);
-  if ( tokens.length ) for ( const token of tokens ) await rollSave(view.usage, { token: token.document.uuid }, { event });
-  else if ( game.user.character ) await rollSave(view.usage, { actor: game.user.character.uuid }, { event });
+  if ( tokens.length ) for ( const token of tokens ) await rollSave(view.usage, { token: token.document.uuid }, { event, turn });
+  else if ( game.user.character ) await rollSave(view.usage, { actor: game.user.character.uuid }, { event, turn });
   else ui.notifications.warn(t("Targets.NoneSelected"));
 }
 

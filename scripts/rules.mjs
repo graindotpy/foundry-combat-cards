@@ -38,15 +38,49 @@ export function attackOf(damage, attacks) {
 export const AGAIN = 2 * 60 * 1000;
 
 /**
- * The damage messages shown on a usage's own card, oldest first: the first one, and rolls soon after it. Later ones get
- * a card of their own, because nobody would see them on one far up the chat.
+ * The damage of one use, by the turn it was rolled on, oldest first: the first roll with those soon after it, and so on.
+ * There's always a first turn, though nothing may have been rolled on it yet.
  * @param {Link} usage
  * @param {Link[]} damages
+ * @returns {Link[][]}
  */
-export function damagesOnUsage(usage, damages) {
-  const all = damages.filter(d => (d.origin === usage.id) && sameActivity(d, usage)).sort((a, b) => a.time - b.time);
-  const late = all.findIndex((d, i) => i && (d.time - all[i - 1].time > AGAIN));
-  return late < 0 ? all : all.slice(0, late);
+export function turnsOf(usage, damages) {
+  const turns = [[]];
+  for ( const damage of damages.filter(d => (d.origin === usage.id) && sameActivity(d, usage)).sort((a, b) => a.time - b.time) ) {
+    const last = turns.at(-1).at(-1);
+    if ( last && (damage.time - last.time > AGAIN) ) turns.push([]);
+    turns.at(-1).push(damage);
+  }
+  return turns;
+}
+
+/**
+ * The damage messages shown on a usage's own card, oldest first: those of its first turn. Later ones get a card of their
+ * own, because nobody would see them on one far up the chat.
+ */
+export const damagesOnUsage = (usage, damages) => turnsOf(usage, damages)[0];
+
+/**
+ * The saving throws of one use, by the turn they count for. A save rolled from one of our cards says which that is. For
+ * others it's the latest damage before it, but a second save by the same creature just before the next damage was for that.
+ * @param {Link[][]} turns
+ * @param {{ id: string, time: number, who: string, turn?: string }[]} saves  `turn` is the usage, or the first damage of
+ *                                                                           a later turn.
+ * @returns {string[][]}  Ids by turn, oldest first. Saves for damage that was deleted are left out.
+ */
+export function savesByTurn(usageId, turns, saves) {
+  const found = turns.map(() => []);
+  for ( const save of [...saves].sort((a, b) => a.time - b.time) ) {
+    let turn = 0;
+    if ( save.turn ) turn = save.turn === usageId ? 0 : turns.findIndex((damages, i) => i && damages.some(d => d.id === save.turn));
+    else {
+      while ( turns[turn + 1]?.[0].time <= save.time ) turn++;
+      const next = turns[turn + 1]?.[0];
+      if ( next && (next.time - save.time <= AGAIN) && found[turn].some(s => s.who === save.who) ) turn++;
+    }
+    found[turn]?.push(save);
+  }
+  return found.map(list => list.map(s => s.id));
 }
 
 /** The damage messages of one attack, oldest first. */

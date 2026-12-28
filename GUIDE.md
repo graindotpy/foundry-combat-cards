@@ -70,7 +70,7 @@ When an attack or spell also puts an effect on its target, the card has an **Add
 
 ### Rolling the damage again on a later turn
 
-Some spells, such as Spirit Guardians, deal their damage again every round. Open the original card and click its **Damage** button. If it's more than a couple of minutes since the last roll, the new damage gets its own card at the bottom of the chat, so nobody has to scroll up for it.
+Some spells, such as Spirit Guardians, deal their damage again every round. Open the original card and click its **Damage** button. If it's more than a couple of minutes since the last roll, the new damage gets its own card at the bottom of the chat, so nobody has to scroll up for it. It has its own Save buttons, because creatures save again each time.
 
 ### What players see
 

@@ -1,5 +1,5 @@
 /** Saving throws asked for by a usage message: what was asked, who rolled what, and rolling them. */
-import { saveState } from "./rules.mjs";
+import { MODULE_ID, saveState } from "./rules.mjs";
 import { savesFor, rolling } from "./links.mjs";
 import { targetActor, pressed } from "./elements.mjs";
 
@@ -13,12 +13,12 @@ export const mayRoll = usage => usage.system.buttons.some(b => (b.action === "ro
   || game.user.isGM || !!usage.getAssociatedActor()?.isOwner;
 
 /**
- * The latest save of each creature.
+ * The latest save of each creature that counts for a card.
  * @returns {{ message: ChatMessage5e, token: string|null, actor: string|null, total: number, state: string }[]}
  */
-export function savesOf(usage) {
+export function savesOf(host) {
   const found = new Map();
-  for ( const message of usage ? savesFor(usage) : [] ) {
+  for ( const message of savesFor(host) ) {
     const [roll] = message.rolls;
     const token = message.getAssociatedToken()?.uuid ?? null;
     const actor = message.getAssociatedActor()?.uuid ?? null;
@@ -45,8 +45,9 @@ export const saveOf = (target, saves) =>
  * @param {object} [options]
  * @param {Event} [options.event]    The click that asked for it.
  * @param {boolean} [options.popup]  Ask with dnd5e's popup.
+ * @param {string} [options.turn]    Which turn's damage it's against (see `turnOf`).
  */
-export async function rollSave(usage, target, { event, popup = true } = {}) {
+export async function rollSave(usage, target, { event, popup = true, turn } = {}) {
   const actor = targetActor(target);
   const activity = usage.getAssociatedActivity({ scaled: true });
   if ( !actor ) return;
@@ -63,6 +64,7 @@ export async function rollSave(usage, target, { event, popup = true } = {}) {
   const token = document ?? actor.token ?? actor.getActiveTokens?.(false, true)[0] ?? undefined;
   await actor.rollSavingThrow(config, popup ? {} : { configure: false }, { data: {
     speaker: ChatMessage.implementation.getSpeaker({ actor, token }),
-    system: { ...activity?.messageSources, origin: usage.id }
+    system: { ...activity?.messageSources, origin: usage.id },
+    flags: { [MODULE_ID]: { turn: turn ?? usage.id } }
   } });
 }

@@ -1,6 +1,6 @@
 /** Draws one of dnd5e's messages as a card, with what belongs to it: saves, damage, targets, effects and the description. */
 import { MODULE_ID, splitAttack, tidyFormula } from "./rules.mjs";
-import { damagesFor, usageFor, isDamage, rolling, refresh } from "./links.mjs";
+import { damagesFor, usageFor, turnOf, isDamage, rolling, refresh } from "./links.mjs";
 import { rollDamage, rollsDamage } from "./auto-damage.mjs";
 import { apply, undo } from "./applied.mjs";
 import { rowsOf, drawTargets, drawSave, drawEffects, nobodyHurt, addEffect, rollSaves, selectedActors } from "./rows.mjs";
@@ -248,7 +248,7 @@ async function onClick(event, view) {
         break;
       }
       case "undo": await undo(damage, key); break;
-      case "save": await rollSave(usage, target.dataset, { event }); break;
+      case "save": await rollSave(usage, target.dataset, { event, turn: turnOf(host, usage) }); break;
       case "saves": await rollSaves(view, event); break;
       case "resist": {
         const save = game.messages.get(target.dataset.message);

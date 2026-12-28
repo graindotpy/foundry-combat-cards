@@ -5,7 +5,7 @@
  * - the usage of a save, damage or healing feature hosts its saving throws and its damage;
  * - damage with neither, such as from a link in a description, is a card by itself.
  */
-import { MODULE_ID, attackOf, damagesOf, damagesOnUsage, deletedWith } from "./rules.mjs";
+import { MODULE_ID, attackOf, damagesOf, damagesOnUsage, turnsOf, savesByTurn, deletedWith } from "./rules.mjs";
 
 const originId = message => message?._source.system?.origin ?? null;
 const link = message => ({
@@ -70,11 +70,44 @@ function attackFor(damage) {
 /** The message whose card a damage message or a saving throw belongs on, if there is one. */
 export function hostFor(message) {
   const usage = byId(originId(message));
-  if ( isSave(message) ) return isOwnUsage(usage) ? usage : null;
+  if ( isSave(message) ) return hostsFor(message)[0] ?? null;
   if ( !isDamage(message) ) return null;
   const attack = attackFor(message);
   if ( attack ) return attack;
   return isOwnUsage(usage) && onUsage(usage).includes(message) ? usage : null;
+}
+
+/** Every card that a message shows up on, or that counts it in, the latest first. */
+export function hostsFor(message) {
+  const usage = byId(originId(message));
+  if ( isSave(message) ) {
+    if ( !isOwnUsage(usage) ) return [];
+    const { turns, saves } = turnsFrom(usage);
+    const turn = saves.findIndex(ids => ids.includes(message.id));
+    return turn > 0 ? turns[turn].map(d => byId(d.id)).reverse() : [usage];
+  }
+  // Damage on a new turn may take saves away from the card of the last one.
+  return [hostFor(message) ?? (isDamage(message) && isOwnUsage(usage) ? usage : null)].filter(Boolean);
+}
+
+const saveLink = message => ({ id: message.id, time: message.timestamp, turn: message.getFlag(MODULE_ID, "turn"),
+  who: message.speaker.token ?? message.speaker.actor });
+
+/** The damage and the ids of the saves of a use, by turn. `gone` is damage that has just been deleted. */
+function turnsFrom(usage, gone = null) {
+  const turns = turnsOf(link(usage), [...damageFrom(usage.id).filter(m => m.id !== gone?.id), ...(gone ? [gone] : [])].map(link));
+  return { turns, saves: savesByTurn(usage.id, turns, from(usage.id, "save").filter(isSave).map(saveLink)) };
+}
+
+/** Which turn of its use a card is about. Only damage rolled again on a later turn isn't about the first. */
+const turnAt = (host, turns) => Math.max(0, turns.findIndex(damages => damages.some(d => d.id === host.id)));
+
+/** What a save rolled from a card is marked with: the usage, or the first damage of a later turn. */
+export function turnOf(host, usage) {
+  if ( !usage || (host === usage) ) return usage?.id;
+  const { turns } = turnsFrom(usage);
+  const turn = turnAt(host, turns);
+  return turn ? turns[turn][0].id : usage.id;
 }
 
 const onUsage = usage => damagesOnUsage(link(usage), damageFrom(usage.id).map(link)).map(d => byId(d.id));
@@ -98,8 +131,13 @@ export function usageFor(host) {
   return (usage?.type === "usage") && readable(usage) ? usage : null;
 }
 
-/** The saving throws rolled from a usage message that the viewer can read, oldest first. */
-export const savesFor = usage => (isOwnUsage(usage) ? from(usage.id, "save").filter(m => isSave(m) && readable(m)) : []);
+/** The saving throws that count for a card and that the viewer can read, oldest first. */
+export function savesFor(host) {
+  const usage = host.type === "usage" ? host : byId(originId(host));
+  if ( !isOwnUsage(usage) ) return [];
+  const { turns, saves } = turnsFrom(usage);
+  return saves[turnAt(host, turns)].map(byId).filter(m => m && readable(m));
+}
 
 /** The attack cards that came from a usage message. */
 export const cardsOf = usage => from(usage.id, "attack").filter(isCard);
@@ -107,7 +145,8 @@ export const cardsOf = usage => from(usage.id, "attack").filter(isCard);
 /** The messages hidden behind a card. */
 function behind(host) {
   if ( host.type === "attack" ) return [usageFor(host), ...damagesFor(host)].filter(Boolean);
-  return host.type === "usage" ? [...damagesFor(host), ...savesFor(host)] : [];
+  if ( host.type === "usage" ) return [...damagesFor(host), ...savesFor(host)];
+  return savesFor(host).filter(save => hostFor(save) === host);
 }
 
 /** Whether a message is hidden, because a card on screen shows what's in it. */
@@ -120,6 +159,12 @@ export function isHidden(message) {
 /** The ids of the messages to delete along with a card that has just been deleted. */
 export function leftovers(host) {
   if ( host.type === "usage" ) return isOwnUsage(host) ? [...onUsage(host), ...from(host.id, "save").filter(isSave)].map(m => m.id) : [];
+  if ( isDamage(host) && isOwnUsage(byId(originId(host))) ) {
+    // The saves against damage on a later turn go with its last card.
+    const { turns, saves } = turnsFrom(byId(originId(host)), host);
+    const turn = turnAt(host, turns);
+    return turn && (turns[turn].length === 1) ? saves[turn].filter(id => game.messages.has(id)) : [];
+  }
   if ( host.type !== "attack" ) return [];
   const origin = originId(host);
   const all = (origin ? from(origin) : damageByFlag(host.id)).filter(m => m.id !== host.id);
