@@ -2,7 +2,7 @@
   "id": "grainserver-combat-cards",
   "title": "[Grainserver] Combat Cards",
   "description": "Shows every attack, saving throw, damage and healing roll on one tidy chat card, and rolls the damage straight away.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "authors": [{ "name": "graindotpy" }],
   "compatibility": { "minimum": "14", "verified": "14.371", "maximum": "14" },
   "relationships": {

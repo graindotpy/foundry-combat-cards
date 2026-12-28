@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attackOf, damagesOf, damagesOnUsage, turnsOf, savesByTurn, deletedWith, AGAIN, splitAttack, outcome, missedAll, saveState, saveMultiplier,
+import { attackOf, damagesOf, damagesOnUsage, turnsOf, savesByTurn, deletedWith, AGAIN, splitAttack, outcome, missedAll, saveState, saveMultiplier, saveFromFlag,
   takesEffect, tidyFormula, traitsApplied, entryKey, hpLost,
   addApplied, undoHp } from "../scripts/rules.mjs";
 
@@ -130,6 +130,15 @@ test("a save says how it went, to those who may know", () => {
   assert.equal(saveState({ ...save, showResult: false }), "rolled");
   assert.equal(saveState({ ...save, target: undefined }), "rolled");
   assert.equal(saveState({ ...save, total: undefined }), null);
+});
+test("another module's damage can ask for a save", () => {
+  const abilities = ["str", "con"];
+  assert.deepEqual(saveFromFlag({ name: "Stench", save: { ability: "con", dc: 17 } }, abilities), { ability: "con", dc: 17 });
+  assert.deepEqual(saveFromFlag({ save: { ability: "con", dc: "17" } }, abilities), { ability: "con", dc: 17 });
+  assert.deepEqual(saveFromFlag({ save: { ability: "con" } }, abilities), { ability: "con", dc: null });
+  assert.equal(saveFromFlag({ save: { ability: "luck", dc: 17 } }, abilities), null);
+  assert.equal(saveFromFlag({ name: "Shroud" }, abilities), null);
+  assert.equal(saveFromFlag(undefined, abilities), null);
 });
 test("a successful save takes half, none or all of the damage", () => {
   assert.equal(saveMultiplier("half", true), 0.5);
