@@ -20,9 +20,20 @@ export function rolling(message) {
   return !!message?._dice3danimating && !game.settings.get("dice-so-nice", "immediatelyDisplayChatMessages");
 }
 
+/** Attack messages whose card couldn't be drawn: dnd5e's own messages stand in for it. */
+const failed = new Set();
+
+/** Leave an attack to dnd5e's own messages, and bring back the ones that were hidden. */
+export function giveUp(attack) {
+  if ( failed.has(attack.id) ) return;
+  const behind = [usageFor(attack), ...damagesFor(attack)];
+  failed.add(attack.id);
+  behind.forEach(refresh);
+}
+
 /** Whether this message is drawn as a card. Private rolls the viewer can't read keep dnd5e's own card. */
 export function isCard(message) {
-  return (message?.type === "attack") && game.settings.get(MODULE_ID, "cards") && message.visible
+  return (message?.type === "attack") && !failed.has(message.id) && game.settings.get(MODULE_ID, "cards") && message.visible
     && message.isContentVisible && (message.rolls[0] instanceof CONFIG.Dice.D20Roll);
 }
 

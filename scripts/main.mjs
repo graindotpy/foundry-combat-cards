@@ -1,6 +1,6 @@
 /** [Grainserver] Combat Cards: settings and hooks. */
 import { MODULE_ID } from "./rules.mjs";
-import { isCard, isHidden, attackFor, cardsOf, usageFor, leftovers, refresh } from "./links.mjs";
+import { isCard, isHidden, attackFor, cardsOf, usageFor, leftovers, refresh, giveUp } from "./links.mjs";
 import { onPostRollAttack, onPostAttackConfiguration, onPreRollDamage, onPostBuildDamage, onRenderAttackPopup } from "./auto-damage.mjs";
 import { onPreApplyDamage, onApplyDamage } from "./applied.mjs";
 import { drawCard } from "./card.mjs";
@@ -45,7 +45,8 @@ function onRender(message, html) {
     if ( isCard(message) ) drawCard(message, html);
     else html.classList.toggle("gscc-hidden", isHidden(message));
   } catch ( err ) {
-    console.error(MODULE_ID, err); // dnd5e's own card is still there.
+    console.error(MODULE_ID, err);
+    if ( message.type === "attack" ) giveUp(message);
   }
 }
 

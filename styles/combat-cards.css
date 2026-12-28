@@ -103,7 +103,7 @@
   .gscc-label {
     flex: 1;
     font-family: var(--dnd5e-font-roboto-condensed);
-    small { margin-inline-start: 4px; color: var(--gscc-soft); font-size: var(--font-size-12); }
+    small { color: var(--gscc-soft); font-size: var(--font-size-12); }
   }
   .gscc-sum {
     --icon-fill: var(--gscc-soft);
@@ -113,7 +113,7 @@
     font-size: var(--font-size-12);
     text-align: end;
     dnd5e-icon { display: inline-block; margin-inline-end: 4px; vertical-align: -3px; }
-    s { margin-inline-start: 4px; opacity: .7; }
+    s { opacity: .7; }
   }
   .gscc-attack.gscc-critical {
     background: linear-gradient(90deg, color-mix(in oklab, #e2a91c 32%, transparent), var(--gscc-strip));
@@ -250,6 +250,7 @@
   }
   &.gscc-open .gscc-details { padding: 8px; border-block-start: var(--gscc-line); }
   &:not(.gscc-open) .gscc-details {
+    .message-content { padding: 0; }
     .message-content > :not(.chat-card, .minions-group), .chat-card > :not(.minions-group) { display: none; }
     .minions-group { margin: 0; padding: 8px; border-block-start: var(--gscc-line); }
   }

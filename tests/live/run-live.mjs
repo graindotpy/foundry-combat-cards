@@ -195,6 +195,13 @@ try {
     return { usage: s.usage?.[0], attack: s.attack?.at(-1), damage: s.damage?.at(-1), counts: Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.length])) };
   };
   const attack = async (item, options = {}) => finish(await start(item, options), options);
+  /** Wait until 3D dice have landed and a card has its damage. */
+  const landed = async id => {
+    const t0 = Date.now();
+    await page.waitForFunction(id => cc.shown(id) && cc.card(id)?.tiles.length, id, { timeout: 25000 }).catch(() => {});
+    await settle();
+    return Date.now() - t0;
+  };
   const luck = (...values) => page.evaluate(values => cc.luck(...values), values);
   const target = (...names) => page.evaluate(names => cc.target(...names), names);
   const card = (id, on = page, root) => on.evaluate(({ id, root }) => cc.card(id, root), { id, root });
@@ -356,7 +363,7 @@ try {
   const manyCard = await card(many.attack);
   check("everyone targeted has a line, misses last", manyCard.targets.length === 3 && /Knight/.test(manyCard.targets[2].text) && !manyCard.faded, manyCard.targets.map(t => t.text));
   check("immunity and vulnerability are shown and counted", manyCard.targets.some(t => /Ghoul.*immune to necrotic.*vulnerable to fire/.test(t.text) && /^Apply 23/.test(t.actions)), manyCard.targets);
-  check("advantage shows both dice", manyCard.label === "to hit with advantage" && /10\s*10 \+ 8/.test(manyCard.sum), manyCard.sum);
+  check("advantage shows both dice", manyCard.label === "to hit with advantage" && /10 10 \+ 8/.test(manyCard.sum), manyCard.sum);
   await shotCard(many.attack, "7-three-targets");
 
   phase = "no target";
@@ -501,7 +508,7 @@ try {
   ids = await start("CC Cleaver", { actor: "CC Abomination" });
   await page.selectOption(`${POPUP} select[name="rollMode"]`, "gm");
   const secret = await finish(ids);
-  const seenByPlayer = await playerPage.evaluate(s => ({ attack: game.messages.get(s.attack)?.visible ?? false, damage: game.messages.get(s.damage)?.visible ?? false, tiles: cc.li(s.attack)?.querySelectorAll(".gscc-tile").length ?? 0 }), secret);
+  const seenByPlayer = await playerPage.evaluate(s => ({ attack: game.messages.get(s.attack)?.isContentVisible ?? false, damage: game.messages.get(s.damage)?.isContentVisible ?? false, tiles: cc.li(s.attack)?.querySelectorAll(".gscc-tile").length ?? 0 }), secret);
   check("an attack rolled privately rolls its damage privately", (await card(secret.attack))?.tiles.length === 3 && !seenByPlayer.attack && !seenByPlayer.damage && !seenByPlayer.tiles, seenByPlayer);
   ids = await start("CC Cleaver", { on: playerPage });
   await playerPage.selectOption(`${POPUP} select[name="rollMode"]`, "blind");
@@ -526,15 +533,35 @@ try {
   await press(manual.attack, '[data-gscc="damage"]');
   await page.waitForSelector(POPUP, { timeout: 10000 });
   await page.click(`${POPUP} button[data-action="normal"]`); await settle(1200);
-  check("which rolls it onto the card", (await card(manual.attack)).tiles.length === 3);
+  const byHand = await page.evaluate(({ before, manual }) => { const s = cc.since(before); return { counts: Object.keys(s).join(), origin: game.messages.get(s.damage?.[0])?._source.system.origin === manual.usage }; }, { before, manual });
+  check("which rolls it onto the card, once, from the same use", (await card(manual.attack)).tiles.length === 3 && byHand.counts === "damage" && byHand.origin, byHand);
   await setting("autoDamage", true);
-  await setting("cards", false); await settle(1500);
+  await setting("cards", false);
+  // Every message is drawn again, which takes a moment with this many. Say which ones are left if it never finishes.
+  const redrawn = await page.evaluate(async () => {
+    const t0 = performance.now(), hidden = () => [...document.querySelectorAll("#chat .gscc-hidden")];
+    while ( hidden().length && (performance.now() - t0 < 15000) ) await new Promise(r => setTimeout(r, 100));
+    return { ms: Math.round(performance.now() - t0), messages: game.messages.size, left: hidden().map(l => `${game.messages.get(l.dataset.messageId)?.type} ${l.dataset.messageId}`) };
+  });
+  await settle();
   const plain = await page.evaluate(f => ({ card: !!cc.card(f.attack), usage: cc.shown(f.usage), attack: cc.shown(f.attack), damage: cc.shown(f.damage), hidden: document.querySelectorAll("#chat .gscc-hidden").length }), first);
-  check("with cards off, dnd5e's own three messages are back", !plain.card && plain.usage && plain.attack && plain.damage && !plain.hidden, plain);
+  check("with cards off, dnd5e's own three messages are back", !plain.card && plain.usage && plain.attack && plain.damage && !plain.hidden, { ...plain, ...redrawn });
   const own = await attack("CC Cleaver");
   check("and the damage still rolls by itself", own.counts.damage === 1 && await page.evaluate(id => cc.shown(id), own.damage), own.counts);
   await setting("cards", true); await settle(1500);
   check("switching back redraws them all", !!(await card(first.attack)) && !!(await card(own.attack)));
+
+  phase = "when drawing fails";
+  await target("CC Abomination");
+  // Break something only the card uses, as a change in dnd5e could.
+  await page.evaluate(() => { cc.dice = dnd5e.dice; dnd5e.dice = { ...dnd5e.dice, aggregateDamageRolls: () => { throw new Error("CC broken on purpose"); } }; });
+  const broken = await attack("CC Cleaver");
+  const fallback = await page.evaluate(b => ({ card: !!cc.card(b.attack), usage: cc.shown(b.usage), attack: cc.shown(b.attack), damage: cc.shown(b.damage),
+    header: (cc.li(b.attack).querySelector(".message-header")?.offsetHeight ?? 0) > 0 }), broken);
+  check("a card that can't be drawn leaves dnd5e's own messages, whole", !fallback.card && Object.entries(fallback).every(([k, v]) => k === "card" || v), fallback);
+  await page.evaluate(() => { dnd5e.dice = cc.dice; });
+  for ( const [i, e] of [...errors].entries() ) if ( /broken on purpose/.test(e) ) errors[i] = null;
+  errors.splice(0, errors.length, ...errors.filter(Boolean));
 
   phase = "alongside our modules";
   const ours = ["grainserver-minions", "chat-trigger", "grainserver-monster-prompts"].filter(id => present.includes(id));
@@ -582,6 +609,7 @@ try {
     const asked = clicked && await page.waitForSelector(POPUP, { timeout: 8000 }).then(() => true, () => false);
     if ( asked ) {
       const bar = await finish(ids);
+      await landed(bar.attack);
       const barCard = await card(bar.attack);
       check("Argon: an attack from the bar gives one card with damage", bar.counts.attack === 1 && bar.counts.damage === 1 && barCard?.tiles.length === 3, { counts: bar.counts, targets: barCard?.targets });
       await shot("15-argon");
@@ -591,19 +619,14 @@ try {
   if ( !skip("dice-so-nice", "3D dice") ) {
     await target("CC Abomination");
     ids = await start("CC Cleaver");
-    const landing = page.evaluate(() => new Promise(done => {
-      const seen = [], t0 = performance.now();
-      Hooks.on("diceSoNiceRollComplete", id => { seen.push(game.messages.get(id)?.type); if ( seen.length === 2 ) setTimeout(() => done({ seen, ms: Math.round(performance.now() - t0) }), 800); });
-      setTimeout(() => done({ seen, ms: Math.round(performance.now() - t0) }), 25000);
-    }));
     await page.click(`${POPUP} button[data-action="normal"]`);
     const early = [];
     for ( let i = 0; i < 8; i++ ) { await settle(250); early.push(await page.evaluate(ids => { const s = cc.since(ids), c = s.attack && cc.shown(s.attack[0]) ? cc.card(s.attack[0]) : null; const m = game.messages.get(s.damage?.[0]); return { tiles: c?.tiles.length ?? 0, flying: !!m?._dice3danimating }; }, ids)); }
-    const landed = await landing;
     const s = await page.evaluate(ids => cc.since(ids), ids);
+    const ms = await landed(s.attack[0]);
     const dsn = await page.evaluate(id => ({ card: cc.card(id), shown: cc.shown(id) }), s.attack[0]);
     check("Dice So Nice: the card gives no damage away while its dice are in the air", !early.some(e => e.flying && e.tiles), early);
-    check("Dice So Nice: once they land, the card is complete", landed.seen.length === 2 && dsn.shown && dsn.card?.tiles.length === 3 && !dsn.card.waiting, { landed, tiles: dsn.card?.tiles });
+    check("Dice So Nice: once they land, the card is complete", dsn.shown && dsn.card?.tiles.length === 3 && !dsn.card.waiting && await page.evaluate(s => !cc.shown(s.usage[0]) && !cc.shown(s.damage[0]), s), { ms, tiles: dsn.card?.tiles });
     await shot("16-dice");
   }
   if ( !skip("autoanimations", "animations") ) {
@@ -613,6 +636,7 @@ try {
       return { ready: !!window.AutomatedAnimations, id, n };
     });
     const aa = await attack("CC Cleaver");
+    await landed(aa.attack);
     check("Automated Animations: the attack goes through with it on", twice.ready && aa.counts.attack === 1 && aa.counts.damage === 1 && (await card(aa.attack)) !== null, aa.counts);
   }
 

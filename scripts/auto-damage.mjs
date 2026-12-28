@@ -30,13 +30,20 @@ export function rollDamage(attack, activity, { popup = false, event, bonus, type
   const isCritical = !!attack.rolls[0]?.isCritical;
   // The click isn't passed on for automatic damage: keys held for the attack would make dnd5e change the damage too.
   const config = { ability, ammunition, attackMode, isCritical, [MODULE_ID]: { bonus, types } };
-  if ( popup && event ) config.event = event;
+  if ( popup && event ) config.event = pressed(event);
   const dialog = popup ? { options: isCritical ? { defaultButton: "critical" } : {} } : { configure: false };
   const message = { data: { system: { targets }, flags: { [MODULE_ID]: { attack: attack.id } } } };
   if ( origin ) message.data.system.origin = origin;
   if ( rollMode ) message.rollMode = rollMode;
   return activity.rollDamage(config, dialog, message);
 }
+
+/**
+ * What dnd5e needs of a click: the keys held and where to put the popup. Given the element that was clicked as well, it
+ * would take the message around it, which is the attack, for the one the damage came from.
+ */
+const pressed = ({ altKey, ctrlKey, metaKey, shiftKey, clientX, clientY }) =>
+  ({ altKey, ctrlKey, metaKey, shiftKey, clientX, clientY });
 
 /* -------------------------------------------- */
 /*  Hooks                                       */

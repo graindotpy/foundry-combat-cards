@@ -33,27 +33,27 @@ const icon = name => h(`i.fa-solid.${name}`, { inert: true });
 
 /** Turn dnd5e's rendered attack message into the card. */
 export function drawCard(message, html) {
-  html.classList.add("gscc-host");
   const content = html.querySelector(".message-content");
-  for ( const child of [...content.children] ) child.classList.add("gscc-native");
-
+  const native = [...content.children];
   const damages = damagesFor(message);
   const damage = damages.at(-1) ?? null;
   const usage = usageFor(message);
   const outcomes = new Map(message.system.evaluatedTargets.map(target => [target, judge(message, target)]));
   const fumbled = !outcomes.size && message.system.displayResult && message.rolls[0].isFumble;
   const missed = fumbled || missedAll([...outcomes.values()]);
-  const card = h("div.gscc-card", {},
-    drawHeader(message, html, usage), drawAttack(message),
-    drawDamage(message, damage, damages.slice(0, -1), missed),
-    drawTargets(message, damage, outcomes)
-  );
+  // The header comes last: it takes elements out of dnd5e's message, which has to stay whole if anything else fails.
+  const body = [
+    drawAttack(message), drawDamage(message, damage, damages.slice(0, -1), missed), drawTargets(message, damage, outcomes)
+  ].filter(Boolean);
+  const card = h("div.gscc-card", {}, drawHeader(message, html, usage), ...body);
   const effects = h("div.gscc-effects");
   const details = h("div.gscc-details");
   card.append(effects, details);
   card.classList.toggle("gscc-open", open.details.has(message.id));
   card.classList.toggle("gscc-tray-open", open.tray.has(message.id));
   card.addEventListener("click", event => onClick(event, message, damage, usage));
+  html.classList.add("gscc-host");
+  for ( const child of native ) child.classList.add("gscc-native");
   content.prepend(card);
   if ( usage ) fillFromUsage(message, usage, effects, details, outcomes).catch(err => console.error(MODULE_ID, err));
 }
@@ -97,12 +97,12 @@ function drawAttack(message) {
   });
   const sum = h("span.gscc-sum", { "data-tooltip": foundry.utils.escapeHTML(roll.formula) },
     h("dnd5e-icon", { src: "systems/dnd5e/icons/svg/dice/d20.svg", inert: true }), String(kept),
-    ...dropped.map(result => h("s", {}, String(result))),
+    ...dropped.flatMap(result => [" ", h("s", {}, String(result))]),
     ...dice.map(d => ` ${d.total < 0 ? "-" : "+"} ${Math.abs(d.total)} (${d.formula})`),
     bonus ? ` ${bonus < 0 ? "-" : "+"} ${Math.abs(bonus)}` : null);
   return h(`section.gscc-attack${state ? `.gscc-${state}` : ""}`, {},
     h("strong.gscc-total", {}, String(roll.total)),
-    h("span.gscc-label", {}, h("span", {}, label), mode ? h("small", {}, mode) : null), sum);
+    h("span.gscc-label", {}, h("span", {}, label), mode ? " " : null, mode ? h("small", {}, mode) : null), sum);
 }
 
 /** The dice of an attack roll besides its d20, signed, or null when the formula is more than a sum. */
