@@ -1,4 +1,4 @@
-/* One card per attack. Colours come from dnd5e's chat variables, so the light and dark chat themes both work. */
+/* One card per attack, save, damage or healing roll. Colours come from dnd5e's chat variables, so the light and dark chat themes both work. */
 
 /* A class, not the hidden attribute: Foundry clears that on a new message's notification. */
 .chat-message.gscc-hidden { display: none !important; }
@@ -63,6 +63,17 @@
       object-fit: cover;
     }
   }
+  span.gscc-icon {
+    display: grid;
+    grid-row: 1 / span 2;
+    place-content: center;
+    block-size: 36px;
+    inline-size: 36px;
+    border: var(--gscc-line);
+    border-radius: 4px;
+    color: var(--gscc-soft);
+    font-size: var(--font-size-16);
+  }
   .gscc-name { font-family: var(--dnd5e-font-roboto-slab); font-size: 15px; line-height: 1.15; }
   .gscc-by {
     color: var(--gscc-soft);
@@ -78,6 +89,8 @@
       font-variant: normal;
       &:hover { color: var(--color-text-primary); text-shadow: none; }
       &:not(:last-child)::after { content: ", "; }
+      .avatar, .subtitle { display: none; }
+      .name-stacked, .title { display: inline; color: inherit; font: inherit; }
     }
   }
   .message-metadata { display: flex; align-items: center; gap: 6px; font-size: var(--font-size-10); white-space: nowrap; }
@@ -89,6 +102,8 @@
     i { transition: transform 200ms ease; }
   }
   &.gscc-open .gscc-toggle i { transform: rotate(180deg); }
+
+  .gscc-text { margin: 0; padding: 7px 10px; border-block-start: var(--gscc-line); font-size: var(--font-size-12); }
 
   /* Attack */
   .gscc-attack {
@@ -125,6 +140,17 @@
     .gscc-label > span { font-weight: bold; }
   }
 
+  /* Saving throw, in the place of the attack */
+  .gscc-save {
+    .gscc-total {
+      font-size: 20px;
+      white-space: nowrap;
+      small { margin-inline-end: 3px; color: var(--gscc-soft); font-size: var(--font-size-12); font-weight: normal; }
+      i { color: var(--gscc-soft); }
+    }
+    .gscc-label small { display: block; }
+  }
+
   /* Damage */
   .gscc-damage { padding: 8px; }
   .gscc-tiles { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -137,6 +163,7 @@
     flex: 1 1 auto;
     grid-template-columns: 20px 1fr;
     align-items: center;
+    align-content: start;
     column-gap: 7px;
     min-inline-size: 118px;
     padding: 7px 8px;
@@ -173,7 +200,7 @@
   }
   .gscc-note, .gscc-wait { margin: 6px 2px 0; color: var(--gscc-soft); font-family: var(--dnd5e-font-roboto-condensed); font-size: var(--font-size-12); }
   .gscc-wait { margin: 0; padding: 10px 0; text-align: center; i { margin-inline-end: 6px; } }
-  .gscc-missed .gscc-tiles, .gscc-missed .gscc-all { opacity: .65; filter: saturate(.5); }
+  .gscc-missed .gscc-tiles, .gscc-missed .gscc-all { opacity: .8; filter: saturate(.35); }
   button.gscc-wide { inline-size: 100%; }
 
   /* Targets */
@@ -187,7 +214,10 @@
     border-block-start: var(--gscc-line);
     &.gscc-hit { --gscc-state: var(--gscc-good); }
     &.gscc-critical { --gscc-state: var(--gscc-gold); }
-    &.gscc-miss, &.gscc-fumble { --gscc-state: var(--gscc-bad); }
+    &.gscc-miss, &.gscc-fumble, &.gscc-failed { --gscc-state: var(--gscc-bad); }
+    &.gscc-saved { --gscc-state: var(--gscc-good); }
+    /* A save still to roll, or to resist, makes one button too many for the line. */
+    &.gscc-two-lines .gscc-actions { grid-column: 2 / -1; .gscc-first { margin-inline-end: auto; } }
   }
   .gscc-face {
     display: grid;
@@ -218,6 +248,7 @@
     color: #fff;
     font-weight: bold;
   }
+  button.gscc-apply.gscc-heal { background: #22643a; border-color: #37884f; }
   button.gscc-more { padding: 0 9px; }
   .gscc-missed button:not(:hover, :focus-visible), button.gscc-quiet:not(:hover, :focus-visible) {
     background: transparent;
@@ -246,6 +277,7 @@
 
   /* The usage message: closed, only what Minions adds for a group attack shows. */
   .gscc-details {
+    > .message-content { padding: 0; }
     > .chat-message { margin: 0; padding: 0; background: none; border: none; box-shadow: none; }
     .message-header, .card-header { display: none; }
     .message-content { display: block; }

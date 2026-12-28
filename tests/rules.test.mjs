@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attackOf, damagesOf, deletedWith, splitAttack, outcome, missedAll, tidyFormula, traitsApplied, entryKey, hpLost,
+import { attackOf, damagesOf, damagesOnUsage, turnsOf, savesByTurn, deletedWith, AGAIN, splitAttack, outcome, missedAll, saveState, saveMultiplier,
+  takesEffect, tidyFormula, traitsApplied, entryKey, hpLost,
   addApplied, undoHp } from "../scripts/rules.mjs";
 
 const A1 = { id: "a1", origin: "u", time: 10 }, A2 = { id: "a2", origin: "u", time: 20 };
@@ -88,4 +89,60 @@ test("undoing never goes past the maximum or below zero", () => {
   assert.equal(undoHp({ value: 38, temp: 0, tempmax: 0, max: 40 }, { value: 9, temp: 0, tempmax: 0 }).value, 40);
   assert.equal(undoHp({ value: 3, temp: 0, tempmax: 0, max: 40 }, { value: -9, temp: 0, tempmax: 0 }).value, 0);
   assert.deepEqual(undoHp({ value: 30, temp: 0, tempmax: -10, max: 30 }, { value: 10, temp: 0, tempmax: 10 }), { value: 40, temp: 0, tempmax: 0 });
+});
+
+test("damage from a link in an attack's description isn't the attack's", () => {
+  const attack = { ...A1, activity: "bite" };
+  assert.equal(attackOf({ id: "d", origin: "u", time: 30, activity: "bite" }, [attack]), "a1");
+  assert.equal(attackOf({ id: "d", origin: "u", time: 30, activity: null }, [attack]), null);
+  assert.equal(attackOf({ id: "d", origin: "u", time: 30, activity: null, attack: "a1" }, [attack]), "a1");
+});
+test("a feature's card takes its first damage however late, and rolls soon after it", () => {
+  const usage = { id: "u", origin: null, time: 0, activity: "aura" };
+  const d = (id, time, more) => ({ id, origin: "u", time, activity: "aura", ...more });
+  const first = 10 * AGAIN;
+  assert.deepEqual(damagesOnUsage(usage, [d("d2", first + 5000), d("d1", first)]).map(x => x.id), ["d1", "d2"]);
+  assert.deepEqual(damagesOnUsage(usage, [d("d1", first), d("d2", first + AGAIN + 1), d("d3", first + AGAIN + 2)]).map(x => x.id), ["d1"]);
+  assert.deepEqual(damagesOnUsage(usage, [d("other", 5, { origin: "v" }), d("link", 6, { activity: null })]), []);
+});
+test("a save counts for the damage of its own turn", () => {
+  const T1 = 10 * AGAIN, T2 = 20 * AGAIN;
+  const d = (id, time) => ({ id, origin: "u", time, activity: "aura" });
+  const usage = { id: "u", origin: null, time: 0, activity: "aura" };
+  const turns = turnsOf(usage, [d("d3", T2 + 5), d("d1", T1), d("d2", T2)]);
+  assert.deepEqual(turns.map(t => t.map(x => x.id)), [["d1"], ["d2", "d3"]]);
+  assert.deepEqual(turnsOf(usage, []), [[]]);
+  const s = (id, time, who = "a", turn) => ({ id, time, who, turn });
+  const by = (...saves) => savesByTurn("u", turns, saves);
+  assert.deepEqual(by(s("s2", T2 + 9), s("s1", T1 + 9)), [["s1"], ["s2"]]);
+  assert.deepEqual(by(s("slow", T2 - 5)), [["slow"], []], "a first save, however late, is for the damage it follows");
+  assert.deepEqual(by(s("s1", T1 + 9), s("again", T2 - 5), s("other", T2 - 4, "b")), [["s1", "other"], ["again"]]);
+  assert.deepEqual(by(s("s1", T1 + 9), s("reroll", T1 + 20)), [["s1", "reroll"], []]);
+  assert.deepEqual(by(s("marked", T2 + 9, "a", "u"), s("late", T2 + 9, "b", "d2")), [["marked"], ["late"]]);
+  assert.deepEqual(by(s("orphan", T2 + 9, "a", "deleted")), [[], []]);
+  assert.deepEqual(savesByTurn("u", [[]], [s("early", 1)]), [["early"]]);
+});
+test("a save says how it went, to those who may know", () => {
+  const save = { total: 12, target: 15, resisted: false, showResult: true };
+  assert.equal(saveState(save), "failed");
+  assert.equal(saveState({ ...save, total: 15 }), "saved");
+  assert.equal(saveState({ ...save, resisted: true }), "saved");
+  assert.equal(saveState({ ...save, showResult: false }), "rolled");
+  assert.equal(saveState({ ...save, target: undefined }), "rolled");
+  assert.equal(saveState({ ...save, total: undefined }), null);
+});
+test("a successful save takes half, none or all of the damage", () => {
+  assert.equal(saveMultiplier("half", true), 0.5);
+  assert.equal(saveMultiplier("none", true), 0);
+  assert.equal(saveMultiplier("full", true), 1);
+  assert.equal(saveMultiplier(null, true), 1);
+  assert.equal(saveMultiplier("half", false), 1);
+  assert.equal(saveMultiplier("none", undefined), 1);
+});
+test("effects go on those hit or who failed, and on everyone while nothing is known", () => {
+  assert.deepEqual(takesEffect(["hit", "miss", "critical", "fumble"]), [true, false, true, false]);
+  assert.deepEqual(takesEffect([null, null]), [true, true]);
+  assert.deepEqual(takesEffect(["failed", "saved", null]), [true, false, false]);
+  assert.deepEqual(takesEffect(["failed", "saved", null], true), [true, true, true]);
+  assert.deepEqual(takesEffect(["saved"]), [false]);
 });

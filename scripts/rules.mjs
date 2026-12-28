@@ -11,7 +11,10 @@ export const MODULE_ID = "grainserver-combat-cards";
  * @property {string|null} origin   The usage message it came from.
  * @property {number} time
  * @property {string} [attack]      Damage only: the attack this module rolled it for.
+ * @property {string|null} [activity]  The activity it was rolled for. Damage from a link in a description has none.
  */
+
+const sameActivity = (a, b) => (a.activity ?? null) === (b.activity ?? null);
 
 /**
  * The attack a damage message belongs to: the one it was rolled for, or else (rolled with dnd5e's own button) the
@@ -25,10 +28,59 @@ export function attackOf(damage, attacks) {
   if ( !damage.origin ) return null;
   let found = null;
   for ( const attack of attacks ) {
-    if ( (attack.origin !== damage.origin) || (attack.time > damage.time) ) continue;
+    if ( (attack.origin !== damage.origin) || (attack.time > damage.time) || !sameActivity(attack, damage) ) continue;
     if ( !found || (attack.time >= found.time) ) found = attack;
   }
   return found?.id ?? null;
+}
+
+/** Damage rolled again this long after the last roll (in ms) is a new use, such as an aura on a later turn. */
+export const AGAIN = 2 * 60 * 1000;
+
+/**
+ * The damage of one use, by the turn it was rolled on, oldest first: the first roll with those soon after it, and so on.
+ * There's always a first turn, though nothing may have been rolled on it yet.
+ * @param {Link} usage
+ * @param {Link[]} damages
+ * @returns {Link[][]}
+ */
+export function turnsOf(usage, damages) {
+  const turns = [[]];
+  for ( const damage of damages.filter(d => (d.origin === usage.id) && sameActivity(d, usage)).sort((a, b) => a.time - b.time) ) {
+    const last = turns.at(-1).at(-1);
+    if ( last && (damage.time - last.time > AGAIN) ) turns.push([]);
+    turns.at(-1).push(damage);
+  }
+  return turns;
+}
+
+/**
+ * The damage messages shown on a usage's own card, oldest first: those of its first turn. Later ones get a card of their
+ * own, because nobody would see them on one far up the chat.
+ */
+export const damagesOnUsage = (usage, damages) => turnsOf(usage, damages)[0];
+
+/**
+ * The saving throws of one use, by the turn they count for. A save rolled from one of our cards says which that is. For
+ * others it's the latest damage before it, but a second save by the same creature just before the next damage was for that.
+ * @param {Link[][]} turns
+ * @param {{ id: string, time: number, who: string, turn?: string }[]} saves  `turn` is the usage, or the first damage of
+ *                                                                           a later turn.
+ * @returns {string[][]}  Ids by turn, oldest first. Saves for damage that was deleted are left out.
+ */
+export function savesByTurn(usageId, turns, saves) {
+  const found = turns.map(() => []);
+  for ( const save of [...saves].sort((a, b) => a.time - b.time) ) {
+    let turn = 0;
+    if ( save.turn ) turn = save.turn === usageId ? 0 : turns.findIndex((damages, i) => i && damages.some(d => d.id === save.turn));
+    else {
+      while ( turns[turn + 1]?.[0].time <= save.time ) turn++;
+      const next = turns[turn + 1]?.[0];
+      if ( next && (next.time - save.time <= AGAIN) && found[turn].some(s => s.who === save.who) ) turn++;
+    }
+    found[turn]?.push(save);
+  }
+  return found.map(list => list.map(s => s.id));
 }
 
 /** The damage messages of one attack, oldest first. */
@@ -82,6 +134,38 @@ export function outcome({ isMiss, isCritical, isFumble, showResult }) {
 /** Whether the damage is drawn faded: it missed everyone it was aimed at, and the viewer may know that. */
 export function missedAll(outcomes) {
   return !!outcomes.length && outcomes.every(o => (o === "miss") || (o === "fumble"));
+}
+
+/**
+ * How a saving throw went.
+ * @returns {"saved"|"failed"|"rolled"|null}  "rolled" when the viewer may not know whether it was enough.
+ */
+export function saveState({ total, target, resisted, showResult }) {
+  if ( !Number.isFinite(total) ) return null;
+  if ( !showResult || (!Number.isFinite(target) && !resisted) ) return "rolled";
+  return resisted || (total >= target) ? "saved" : "failed";
+}
+
+/** The part of the damage a creature takes: all of it, unless it saved. */
+export function saveMultiplier(onSave, saved) {
+  if ( !saved ) return 1;
+  return { half: 0.5, none: 0 }[onSave] ?? 1;
+}
+
+/**
+ * Who an effect goes on: those it hit or who failed their save, everyone who saved too if it says so, and everyone if
+ * nothing is known about anyone yet.
+ * @param {(string|null)[]} states  Per target.
+ * @param {boolean} [onSave]        The effect also lands on a successful save.
+ * @returns {boolean[]}
+ */
+export function takesEffect(states, onSave = false) {
+  const known = states.some(s => ["saved", "failed"].includes(s));
+  return states.map(s => {
+    if ( (s === "miss") || (s === "fumble") ) return false;
+    if ( s === "saved" ) return onSave;
+    return onSave || !known || (s === "failed");
+  });
 }
 
 /** A formula for people: no flavours or leading plus, and one flat number at the end. */

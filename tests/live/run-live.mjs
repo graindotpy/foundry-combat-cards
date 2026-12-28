@@ -34,7 +34,7 @@ const onWindows = process.platform === "win32";
 /** Modules to run alongside, and where they are. */
 const alongside = {
   "grainserver-minions": join(HOME, "minions-git"), "grainserver-monster-prompts": join(HOME, "monster-prompts-git"),
-  "chat-trigger": join(HOME, "triggered-git"),
+  "chat-trigger": join(HOME, "triggered-git"), "mass-roller": join(HOME, "mass-roller-git"), "icc-automation": join(HOME, "icc-automation-git"),
   ...Object.fromEntries(["enhancedcombathud", "enhancedcombathud-dnd5e", "dice-so-nice", "autoanimations", "sequencer", "socketlib"]
     .map(id => [id, join(OTHERS, id)]))
 };
@@ -158,6 +158,7 @@ try {
           targets: [...card.querySelectorAll(".gscc-target")].map(row => ({ text: text(row.querySelector(".gscc-who")), actions: text(row.querySelector(".gscc-actions")) })),
           effects: [...card.querySelectorAll(".gscc-effect")].map(text), open: seen(card.querySelector(".gscc-details")),
           native: [...li.querySelectorAll(".gscc-native")].some(seen), wide: li.scrollWidth > li.clientWidth + 1,
+          portrait: [...card.querySelectorAll(".gscc-top .message-sender img, .gscc-top .message-sender video")].some(seen),
           tray: seen(card.querySelector(".gscc-tray damage-application"))
         };
       },
@@ -204,11 +205,25 @@ try {
   };
   const luck = (...values) => page.evaluate(values => cc.luck(...values), values);
   const target = (...names) => page.evaluate(names => cc.target(...names), names);
-  const card = (id, on = page, root) => on.evaluate(({ id, root }) => cc.card(id, root), { id, root });
+  /** A message's card, or an empty one marked `none`, so one missing card fails its check and not the rest of the run. */
+  const card = async (id, on = page, root) => (await on.evaluate(({ id, root }) => cc.card(id, root), { id, root }))
+    ?? { none: true, total: "", label: "", tiles: [], targets: [], effects: [] };
   const at = (id, selector = "") => `#chat .chat-message[data-message-id="${id}"] .gscc-card ${selector}`;
-  const press = async (id, selector, on = page) => { await on.locator(at(id, selector)).first().click(); await settle(900, on); };
+  /** Click something on a card. If it isn't there, that's a failed check and the run goes on. */
+  const click = async (id, selector, on = page) => {
+    try { await on.locator(at(id, selector)).first().click({ timeout: 6000 }); return true; }
+    catch { check(`${phase}: ${selector} can be clicked`, false, await card(id, on)); return false; }
+  };
+  const press = async (id, selector, on = page) => { await click(id, selector, on); await settle(900, on); };
+  /** Confirm dnd5e's popup. */
+  const confirm = async (on = page, button = "normal") => {
+    try {
+      await on.waitForSelector(POPUP, { timeout: 8000 }); await settle(300, on);
+      await on.click(`${POPUP} button[data-action="${button}"]`, { timeout: 4000 });
+    } catch { check(`${phase}: dnd5e's popup opens`, false); }
+  };
   const hp = name => page.evaluate(name => cc.hp(name), name);
-  const shotCard = (id, name, on = page) => on.locator(`#chat .chat-message[data-message-id="${id}"]`).first().screenshot({ path: join(SHOTS, `${name}.png`) }).catch(e => console.log(`(no screenshot ${name}: ${e.message.split("\n")[0]})`));
+  const shotCard = (id, name, on = page) => on.locator(`#chat .chat-message[data-message-id="${id}"]`).first().screenshot({ path: join(SHOTS, `${name}.png`), timeout: 6000 }).catch(e => console.log(`(no screenshot ${name}: ${e.message.split("\n")[0]})`));
   const shot = (name, on = page) => on.screenshot({ path: join(SHOTS, `${name}.png`) });
 
   await login();
@@ -239,6 +254,13 @@ try {
         attack: { flat: true, bonus, ability: "none", type: { value, classification } }, damage: { includeBase, parts }, ...extra } };
     };
     const spell = extra => ({ level: 1, school: "evo", method: "spell", prepared: 1, range: { value: 120, units: "ft" }, properties: ["vocal", "somatic"], ...extra });
+    /** Anything but an attack: a save, damage or healing. */
+    const does = (type, extra) => {
+      const id = `ccother${String(n++).padStart(9, "0")}`;
+      return { [id]: { _id: id, type, activation: { type: "action" }, ...extra } };
+    };
+    const save = (ability, dc, onSave, parts, extra = {}) => does("save", { save: { ability: [ability].flat(), dc: { calculation: "", formula: String(dc) } }, damage: { onSave, parts }, ...extra });
+    const heal = (formula, type, extra = {}) => does("heal", { healing: part(formula, type), ...extra });
     const dice = (number, denomination, ...types) => ({ number, denomination, types, scaling: { mode: "whole", number: 1 } });
     const lit = "cceffectlit00000";
     const items = [
@@ -254,6 +276,15 @@ try {
         system: { equipped: true, type: { value: "simpleR" }, properties: ["amm"], ammunition: { type: "arrow" }, range: { value: 80, long: 320, units: "ft" },
           damage: { base: { number: 1, denomination: 8, types: ["piercing"] } }, activities: attack({ value: "ranged", includeBase: true }) } },
       { name: "CC Arrows", type: "consumable", img: "icons/svg/target.svg", system: { type: { value: "ammo", subtype: "arrow" }, quantity: 20 } },
+      { name: "CC Fireball", type: "spell", img: "icons/svg/fire.svg", effects: [{ _id: "cceffectburn0000", name: "CC Burning", img: "icons/svg/fire.svg", transfer: false }],
+        system: spell({ description: { value: "<p>A bright streak flashes to a point you choose.</p>" }, activities: save("dex", 15, "half", [dice(8, 6, "fire")], { effects: [{ _id: "cceffectburn0000" }] }) }) },
+      { name: "CC Hold", type: "spell", img: "icons/svg/net.svg", effects: [{ _id: "cceffecthold0000", name: "CC Held", img: "icons/svg/net.svg", transfer: false }],
+        system: spell({ activities: save("wis", 15, "half", [], { effects: [{ _id: "cceffecthold0000" }] }) }) },
+      { name: "CC Breath", type: "feat", img: "icons/svg/acid.svg", system: { activities: save(["dex", "con"], 15, "half", [part("2d6", "acid", "cold")]) } },
+      { name: "CC Mend", type: "spell", img: "icons/svg/heal.svg", system: spell({ activities: heal("2d4 + 5", "healing") }) },
+      { name: "CC Vigor", type: "feat", img: "icons/svg/shield.svg", system: { activities: heal("5", "temphp", { target: { override: true, affects: { type: "self" } } }) } },
+      { name: "CC Burst", type: "feat", img: "icons/svg/explosion.svg", system: { description: { value: "<p>It also deals [[/damage 1d6 cold]].</p>" }, activities: does("damage", { damage: { parts: [part("2d6", "thunder")] } }) } },
+      { name: "CC Stench", type: "feat", img: "icons/svg/poison.svg", system: { activities: save("con", 16, "none", [part("1d8", "poison")]) } },
       { name: "CC Touch", type: "weapon", img: "icons/svg/paralysis.svg", system: { equipped: true, activities: attack({}) } }
     ];
     const hpOf = value => ({ value, max: value });
@@ -262,7 +293,7 @@ try {
     await Actor.implementation.createDocuments([
       { name: "CC Cleric", type: "character", img: "icons/svg/angel.svg", items, ownership: { [player.id]: 3 },
         system: { attributes: { hp: hpOf(200), ac: { override: 15 } }, spells: { spell1: { override: 9, value: 9 }, spell3: { override: 9, value: 9 } } } },
-      npc("CC Abomination", 14, { dr: { value: ["fire"] } }, { items: [items[2]] }),
+      npc("CC Abomination", 14, { dr: { value: ["fire"] } }, { items: [items[2], items.find(i => i.name === "CC Stench")], system: { resources: { legres: { max: 3, spent: 0 } } } }),
       npc("CC Ghoul with a rather long name", 12, { di: { value: ["necrotic"] }, dv: { value: ["fire"] } }),
       npc("CC Knight", 30),
       npc("CC Hyena", 12, {}, { system: { details: { type: { value: "fiend", subtype: "Minion" } } }, items: [
@@ -314,7 +345,7 @@ try {
   await shotCard(first.attack, "3-applied");
   await press(first.attack, '[data-gscc="undo"]');
   check("Undo gives it back", await hp("CC Abomination") === 200 && /^Apply 26/.test((await card(first.attack)).targets[0].actions));
-  await press(first.attack, '[data-gscc="half"]');
+  await press(first.attack, '[data-gscc="apply"][data-share="0.5"]');
   const half = 200 - await hp("CC Abomination");
   check("½ takes half", half >= 12 && half <= 13 && new RegExp(`Applied ${half}`).test((await card(first.attack)).targets[0].actions), String(half));
   await page.evaluate(() => cc.heal());
@@ -446,6 +477,166 @@ try {
   const touchCard = await card(touch.attack);
   check("an attack without damage rolls none and asks nothing about it", !noSection && !touch.counts.damage && !touchCard.tiles.length && !touchCard.waiting && !touchCard.roll, touchCard);
 
+  phase = "saves";
+  /** Use something that isn't an attack and wait for its damage, if it has any. */
+  const use = async (item, { actor, damage = true, popup = false, button = "normal", on = page } = {}) => {
+    const before = await on.evaluate(async ({ item, actor }) => {
+      const ids = [...cc.ids()];
+      await cc.activity(item, actor).use({}, { configure: false }, {});
+      return ids;
+    }, { item, actor });
+    if ( popup ) await confirm(on, button);
+    await on.waitForFunction(({ before, damage }) => { const s = cc.since(before); return s.usage && (!damage || s.damage || s.healing); }, { before, damage }, { timeout: 12000 })
+      .catch(() => check(`${phase}: ${item} posts its messages`, false));
+    await settle(900, on);
+    const popups = await on.locator(POPUP).count();
+    const s = await on.evaluate(before => cc.since(before), before);
+    return { usage: s.usage?.[0], damage: (s.damage ?? s.healing)?.at(-1), popups, counts: Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.length])) };
+  };
+  const row = (c, name) => c?.targets.find(t => t.text.includes(name)) ?? { text: "", actions: "" };
+  /** Click something that opens dnd5e's popup, and confirm it. */
+  const pressAndRoll = async (id, selector, on = page) => {
+    if ( await click(id, selector, on) ) await confirm(on);
+    await settle(1300, on);
+  };
+  await luck(0.5);
+  await target("CC Abomination", "CC Knight");
+  const ball = await use("CC Fireball");
+  const ballCard = await card(ball.usage);
+  check("a save spell rolls its damage by itself, without a popup", !ball.popups && ball.counts.usage === 1 && ball.counts.damage === 1, ball.counts);
+  check("it's one card: DC, damage and dnd5e's own boxes gone", ballCard && !ballCard.native && !ballCard.wide && ballCard.total === "DC15" && ballCard.label === "Dexterity save half damage on a success"
+    && /^24 Fire 8d6/.test(ballCard.tiles[0]) && await page.evaluate(b => cc.shown(b.usage) && !cc.shown(b.damage), ball), ballCard);
+  check("each target has a Save button and what it would take", /^Save Apply 12 ½/.test(row(ballCard, "Abomination").actions) && /^Save Apply 24 ½/.test(row(ballCard, "Knight").actions), ballCard?.targets);
+  await shotCard(ball.usage, "17-save");
+  await luck(0);
+  await pressAndRoll(ball.usage, '.gscc-target:has-text("CC Knight") [data-gscc="save"]');
+  let now = await card(ball.usage);
+  check("a success says so, and Apply takes half", /Saved 20/.test(row(now, "Knight").text) && /^Apply 12 Full/.test(row(now, "Knight").actions), now?.targets);
+  const saveIds = await page.evaluate(id => dnd5e.registry.messages.get(id, "save").map(m => [m.id, cc.shown(m.id)]), ball.usage);
+  check("the save has no box of its own", saveIds.length === 1 && !saveIds[0][1], saveIds);
+  await luck(0.5);
+  await pressAndRoll(ball.usage, '.gscc-target:has-text("CC Abomination") [data-gscc="save"]');
+  now = await card(ball.usage);
+  check("a failure takes it all, and a legendary creature can resist", /Failed 10/.test(row(now, "Abomination").text) && /^Resist Apply 12 ½/.test(row(now, "Abomination").actions), now?.targets);
+  await shotCard(ball.usage, "18-saved-and-failed");
+  await press(ball.usage, '[data-gscc="effect"]');
+  const burning = await page.evaluate(() => ["CC Abomination", "CC Knight"].map(n => cc.tok(n).actor.effects.filter(e => e.name === "CC Burning").length));
+  check("the effect goes only on the one that failed", burning.join() === "1,0", burning);
+  await press(ball.usage, '.gscc-target:has-text("CC Abomination") [data-gscc="resist"]');
+  await settle(600);
+  now = await card(ball.usage);
+  const spent = await page.evaluate(() => cc.tok("CC Abomination").actor.system.resources.legres.spent);
+  check("Resist spends a legendary resistance and counts as a success", spent === 1 && /Resisted 10/.test(row(now, "Abomination").text) && /^Apply 6 Full/.test(row(now, "Abomination").actions), { spent, targets: now?.targets });
+  await press(ball.usage, '.gscc-target:has-text("CC Knight") [data-gscc="apply"]');
+  now = await card(ball.usage);
+  check("Apply after a save takes the half", await hp("CC Knight") === 188 && /Applied 12 Undo/.test(row(now, "Knight").actions), now?.targets);
+  await press(ball.usage, '[data-gscc="undo"]');
+  check("and can be undone", await hp("CC Knight") === 200);
+  await press(ball.usage, ".gscc-toggle");
+  const inside = await page.evaluate(id => cc.li(id).querySelector(".gscc-details").innerText, ball.usage);
+  check("the arrow opens the description, dnd5e's buttons and the saves", (await card(ball.usage)).open && /bright streak/.test(inside) && /Damage/i.test(inside) && /CC Knight/.test(inside), inside.replace(/\s+/g, " "));
+  await shotCard(ball.usage, "19-save-details");
+  await press(ball.usage, ".gscc-toggle");
+
+  await target("CC Abomination", "CC Knight", "CC Ghoul");
+  const ball2 = await use("CC Fireball");
+  await press(ball2.usage, '[data-gscc="saves"]');
+  await page.waitForFunction(id => cc.card(id)?.targets.every(t => /Failed|Saved/.test(t.text)), ball2.usage, { timeout: 15000 }).catch(() => {});
+  now = await card(ball2.usage);
+  check("Roll all rolls every save at once, without popups", now.targets.length === 3 && now.targets.every(t => /Failed 10/.test(t.text)) && !(await page.locator(POPUP).count()) && /^Apply 48/.test(row(now, "Ghoul").actions), now.targets);
+  await shotCard(ball2.usage, "20-roll-all");
+  await page.evaluate(id => game.messages.get(id).delete(), ball2.usage); await settle(900);
+  check("deleting the card deletes its saves and damage", await page.evaluate(b => !game.messages.has(b.damage) && !game.messages.some(m => m._source.system?.origin === b.usage), ball2));
+
+  await luck(0, 0.5);
+  await target("CC Knight");
+  const stench = await use("CC Stench", { actor: "CC Abomination" });
+  await luck(0);
+  await pressAndRoll(stench.usage, '[data-gscc="save"]');
+  now = await card(stench.usage);
+  check("with nothing on a success, a save fades the damage and leaves only Full", now.faded && /Saved 20/.test(now.targets[0].text) && /^Full/.test(now.targets[0].actions), now);
+  await shotCard(stench.usage, "21-saved-no-damage");
+  await luck(0.5);
+  await target();
+  const loose = await use("CC Stench", { actor: "CC Abomination" });
+  check("no ½ when a success means no damage", !/½/.test(now.targets[0].actions), now.targets);
+  await page.evaluate(() => cc.select("CC Ghoul"));
+  await pressAndRoll(loose.usage, '[data-gscc="saves"]');
+  now = await card(loose.usage);
+  check("without targets it rolls for the selected token, which gets a line", now.targets.length === 1 && /CC Ghoul Failed 10/.test(now.targets[0].text) && /^Apply/.test(now.targets[0].actions), now.targets);
+  await page.evaluate(() => canvas.tokens.releaseAll());
+
+  await target("CC Knight");
+  const breath = await use("CC Breath", { popup: true });
+  now = await card(breath.usage);
+  check("a save with a type of damage to choose asks for it", now.tiles.length === 1 && /Dexterity or Constitution save/.test(now.label), { tiles: now.tiles, label: now.label });
+  const hold = await use("CC Hold", { damage: false });
+  now = await card(hold.usage);
+  check("a save without damage has the same card", now?.total === "DC15" && !now.tiles.length && !now.waiting && !now.roll && now.label === "Wisdom save" && now.targets[0].actions === "Save" && /CC Held Add effect/.test(now.effects[0]), now);
+  await shotCard(hold.usage, "22-no-damage");
+
+  phase = "healing";
+  await page.evaluate(() => cc.tok("CC Knight").actor.update({ "system.attributes.hp.value": 100 }));
+  const mend = await use("CC Mend", { popup: true });
+  now = await card(mend.usage);
+  check("healing has the card, once, with Heal for the target", mend.counts.healing === 1 && /^\d+ Hit Points 2d4/.test(now?.tiles[0]) && /^Heal \d+/.test(now.targets[0].actions) && !/½/.test(now.targets[0].actions), now);
+  await shotCard(mend.usage, "23-healing");
+  const healed = Number(/\d+/.exec(now?.targets[0].actions)?.[0]);
+  await press(mend.usage, '[data-gscc="apply"]');
+  now = await card(mend.usage);
+  check("Heal gives the hit points", await hp("CC Knight") === 100 + healed && new RegExp(`Healed ${healed} Undo`).test(now.targets[0].actions), now.targets);
+  await press(mend.usage, '[data-gscc="undo"]');
+  check("and Undo takes them back", await hp("CC Knight") === 100);
+  await target();
+  const vigor = await use("CC Vigor", { popup: true });
+  await press(vigor.usage, '[data-gscc="apply"]');
+  now = await card(vigor.usage);
+  check("healing for yourself has you on the card, also for temporary hit points", now.targets.length === 1 && /CC Cleric/.test(now.targets[0].text) && /Gave 5 temp HP Undo/.test(now.targets[0].actions) && await hp("CC Cleric") === 205, now.targets);
+  await page.evaluate(() => cc.heal());
+
+  phase = "damage by itself";
+  await target("CC Knight");
+  const burst = await use("CC Burst", { popup: true });
+  now = await card(burst.usage);
+  check("a feature that only deals damage has the card", burst.counts.damage === 1 && /^6 Thunder/.test(now?.tiles[0]) && /^Apply 6 ½/.test(now.targets[0].actions), now);
+  await press(burst.usage, ".gscc-toggle");
+  before = await page.evaluate(() => [...cc.ids()]);
+  await pressAndRoll(burst.usage, ".gscc-details .roll-link");
+  const linked = await page.evaluate(b => cc.since(b), before);
+  const linkCard = await card(linked.damage?.[0]);
+  check("damage from a link in the description is a card of its own", /^3 Cold/.test(linkCard?.tiles[0]) && !linkCard.native && /^Apply 3/.test(linkCard.targets[0]?.actions) && /^6 Thunder/.test((await card(burst.usage)).tiles[0]), linkCard);
+  await shotCard(linked.damage?.[0], "24-damage-by-itself");
+  await press(burst.usage, ".gscc-toggle");
+  // Damage again on a later turn: as if the first was rolled three minutes ago.
+  await page.evaluate(id => game.messages.get(id).update({ timestamp: Date.now() - 180000 }), ball.damage); await settle(600);
+  before = await page.evaluate(() => [...cc.ids()]);
+  await press(ball.usage, ".gscc-toggle");
+  await pressAndRoll(ball.usage, '.gscc-details button[data-action="rollDamage"]');
+  await press(ball.usage, ".gscc-toggle");
+  const later = await page.evaluate(b => cc.since(b), before);
+  const laterCard = await card(later.damage?.[0]);
+  check("damage rolled again much later gets its own card, for who is targeted now", laterCard.tiles.length === 1 && laterCard.targets.length === 1 && !(await card(ball.usage)).note, laterCard);
+  check("which asks for a new save", laterCard.total === "DC15" && /^Save Apply 24/.test(row(laterCard, "Knight").actions), laterCard);
+  await pressAndRoll(later.damage?.[0], '[data-gscc="save"]');
+  const turns = { later: await card(later.damage?.[0]), first: await card(ball.usage) };
+  check("and that save counts there, not on the first card", /Failed 10/.test(row(turns.later, "Knight").text) && /^Apply 24/.test(row(turns.later, "Knight").actions) && /Saved 20/.test(row(turns.first, "Knight").text), turns);
+  await shotCard(later.damage?.[0], "24b-later-turn");
+  await page.evaluate(id => game.messages.get(id).delete(), later.damage?.[0]); await settle(900);
+  const saves = await page.evaluate(id => dnd5e.registry.messages.get(id, "save").length, ball.usage);
+  check("deleting the later card deletes its save and keeps the others", saves === 2 && /Saved 20/.test(row(await card(ball.usage), "Knight").text), String(saves));
+  const macro = await page.evaluate(async () => {
+    const roll = await new CONFIG.Dice.DamageRoll("3d6 + 2", {}, { type: "fire" }).evaluate();
+    const plain = await roll.toMessage({ flavor: "Falling rocks" });
+    const named = await ChatMessage.implementation.create({ type: "damage", rolls: [roll], flavor: "<strong>Forge heat</strong>: Everyone within 10 feet of the forge takes the damage, <strong>without</strong> a save.",
+      system: { targets: [] }, flags: { "grainserver-combat-cards": { card: { name: "Forge heat", img: "icons/svg/fire.svg" } } } });
+    return { plain: plain.id, named: named.id };
+  });
+  await settle(900);
+  const macroCards = { plain: await card(macro.plain), named: await card(macro.named), text: await page.evaluate(id => cc.li(id).querySelector(".gscc-text")?.innerHTML, macro.named) };
+  check("damage a macro rolls has the card too", macroCards.plain?.name === "Falling rocks" && /^11 Fire/.test(macroCards.plain.tiles[0]), macroCards.plain);
+  check("and a module can give it a name and a text", macroCards.named?.name === "Forge heat" && /^Everyone within .*<strong>without<\/strong>/.test(macroCards.text), macroCards);
+  await shotCard(macro.named, "25-named");
+
   phase = "deleting";
   await page.evaluate(id => game.messages.get(id).delete(), miss.attack); await settle(900);
   const gone = await page.evaluate(m => [m.usage, m.attack, m.damage].filter(id => game.messages.has(id)), miss);
@@ -494,6 +685,15 @@ try {
   const asTarget = await card(onPlayer.attack, playerPage);
   const trayAllowed = await playerPage.evaluate(() => dnd5e.settings.allowPlayerDamageTray);
   check("a player hit by a monster sees its damage, and Apply only if dnd5e's setting allows it", asTarget?.tiles.length === 3 && (/Apply/.test(asTarget.targets[0]?.actions ?? "") === !!trayAllowed), { trayAllowed, targets: asTarget?.targets });
+  const atPlayer = await use("CC Stench", { actor: "CC Abomination" });
+  await settle(600);
+  const asked = await card(atPlayer.usage, playerPage);
+  check("a player asked for a save gets a Save button, without the DC", asked && !/16/.test(`${asked.total} ${asked.label}`) && asked.targets[0]?.actions === "Save", asked);
+  await playerPage.locator(`#chat .chat-message[data-message-id="${atPlayer.usage}"]`).first().screenshot({ path: join(SHOTS, "26-player-save.png") }).catch(() => {});
+  await pressAndRoll(atPlayer.usage, '[data-gscc="save"]', playerPage);
+  await settle(600);
+  const theirSave = { player: (await card(atPlayer.usage, playerPage)).targets[0], gm: (await card(atPlayer.usage)).targets[0] };
+  check("they see what they rolled, the GM sees whether it was enough", /Rolled 10/.test(theirSave.player.text) && /Failed 10/.test(theirSave.gm.text) && /^Apply/.test(theirSave.gm.actions), theirSave);
   await page.evaluate(() => game.settings.set("dnd5e", "allowPlayerDamageTray", true));
   await playerPage.waitForTimeout(500);
   await playerPage.evaluate(id => ui.chat.updateMessage(game.messages.get(id)), onPlayer.attack); await settle(600);
@@ -535,6 +735,11 @@ try {
   await page.click(`${POPUP} button[data-action="normal"]`); await settle(1200);
   const byHand = await page.evaluate(({ before, manual }) => { const s = cc.since(before); return { counts: Object.keys(s).join(), origin: game.messages.get(s.damage?.[0])?._source.system.origin === manual.usage }; }, { before, manual });
   check("which rolls it onto the card, once, from the same use", (await card(manual.attack)).tiles.length === 3 && byHand.counts === "damage" && byHand.origin, byHand);
+  const manualSave = await use("CC Fireball", { damage: false });
+  await settle(600);
+  check("nor with a save", !manualSave.counts.damage && (await card(manualSave.usage)).roll === false && await page.locator(at(manualSave.usage, ".gscc-wide")).isVisible(), manualSave.counts);
+  await pressAndRoll(manualSave.usage, ".gscc-wide");
+  check("until its Roll damage button is clicked", /^24 Fire/.test((await card(manualSave.usage)).tiles[0]), (await card(manualSave.usage)).tiles);
   await setting("autoDamage", true);
   await setting("cards", false);
   // Every message is drawn again, which takes a moment with this many. Say which ones are left if it never finishes.
@@ -545,11 +750,12 @@ try {
   });
   await settle();
   const plain = await page.evaluate(f => ({ card: !!cc.card(f.attack), usage: cc.shown(f.usage), attack: cc.shown(f.attack), damage: cc.shown(f.damage), hidden: document.querySelectorAll("#chat .gscc-hidden").length }), first);
+  check("and a save's own boxes too", await page.evaluate(b => !cc.card(b.usage) && cc.shown(b.usage) && cc.shown(b.damage), ball));
   check("with cards off, dnd5e's own three messages are back", !plain.card && plain.usage && plain.attack && plain.damage && !plain.hidden, { ...plain, ...redrawn });
   const own = await attack("CC Cleaver");
   check("and the damage still rolls by itself", own.counts.damage === 1 && await page.evaluate(id => cc.shown(id), own.damage), own.counts);
   await setting("cards", true); await settle(1500);
-  check("switching back redraws them all", !!(await card(first.attack)) && !!(await card(own.attack)));
+  check("switching back redraws them all", !(await card(first.attack)).none && !(await card(own.attack)).none);
 
   phase = "when drawing fails";
   await target("CC Abomination");
@@ -559,12 +765,14 @@ try {
   const fallback = await page.evaluate(b => ({ card: !!cc.card(b.attack), usage: cc.shown(b.usage), attack: cc.shown(b.attack), damage: cc.shown(b.damage),
     header: (cc.li(b.attack).querySelector(".message-header")?.offsetHeight ?? 0) > 0 }), broken);
   check("a card that can't be drawn leaves dnd5e's own messages, whole", !fallback.card && Object.entries(fallback).every(([k, v]) => k === "card" || v), fallback);
+  const brokenSave = await use("CC Fireball");
+  check("nor does a save's", await page.evaluate(b => !cc.card(b.usage) && cc.shown(b.usage) && cc.shown(b.damage), brokenSave));
   await page.evaluate(() => { dnd5e.dice = cc.dice; });
   for ( const [i, e] of [...errors].entries() ) if ( /broken on purpose/.test(e) ) errors[i] = null;
   errors.splice(0, errors.length, ...errors.filter(Boolean));
 
   phase = "alongside our modules";
-  const ours = ["grainserver-minions", "chat-trigger", "grainserver-monster-prompts"].filter(id => present.includes(id));
+  const ours = ["grainserver-minions", "chat-trigger", "grainserver-monster-prompts", "mass-roller", "icc-automation"].filter(id => present.includes(id));
   await useModules(ours);
   await luck(0.5);
   if ( !skip("grainserver-minions", "group attacks") ) {
@@ -575,6 +783,74 @@ try {
     check("Minions: the group box shows on the card", /3/.test(biteCard.group ?? ""), biteCard.group);
     await shotCard(bite.attack, "14-minions");
     await page.evaluate(async () => { await cc.tok("CC Abomination").actor.update({ "system.attributes.hp.value": 200 }); canvas.tokens.releaseAll(); });
+  }
+  if ( !skip("grainserver-minions", "minions and saves") ) {
+    await target("CC H1", "CC H2");
+    const reek = await use("CC Stench", { actor: "CC Abomination" });
+    await luck(0);
+    await pressAndRoll(reek.usage, '.gscc-target:has-text("CC H1") [data-gscc="save"]');
+    await luck(0.5);
+    await pressAndRoll(reek.usage, '.gscc-target:has-text("CC H2") [data-gscc="save"]');
+    await press(reek.usage, '.gscc-target:has-text("CC H1") button:has-text("Full")');
+    await press(reek.usage, '.gscc-target:has-text("CC H2") [data-gscc="apply"]');
+    const minions = { saved: await hp("CC H1"), failed: await hp("CC H2") };
+    check("Minions: a failed save drops a minion, a successful one spares it", minions.saved === 200 && minions.failed === 0, minions);
+    await page.evaluate(() => cc.heal());
+  }
+  if ( !skip("grainserver-monster-prompts", "its Use button") ) {
+    await target("CC Knight");
+    /** A card as Monster Prompts whispers it, with its own Use button. */
+    const prompt = item => page.evaluate(async item => (await ChatMessage.implementation.create({ whisper: [game.user.id], flags: { "grainserver-monster-prompts": { card: "event" } },
+      content: `<div class="gsma-card"><button type="button" data-gsma="use" data-uuid="${cc.tok(item === "CC Stench" ? "CC Abomination" : "CC Cleric").actor.items.getName(item).uuid}">Use</button></div>` })).id, item);
+    const clickUse = async (item, popup) => {
+      const id = await prompt(item); await settle(600);
+      const before = await page.evaluate(() => [...cc.ids()]);
+      await page.locator(`#chat .chat-message[data-message-id="${id}"] [data-gsma="use"]`).click();
+      if ( popup ) await confirm();
+      await settle(2000);
+      const s = await page.evaluate(b => cc.since(b), before);
+      return { ...s, own: await page.evaluate(({ s }) => ["attack", "damage", "healing"].flatMap(t => s[t] ?? []).every(id => game.messages.get(id)._source.system.origin === s.usage?.[0]), { s }) };
+    };
+    const viaPrompt = await clickUse("CC Stench");
+    const promptCard = await card(viaPrompt.usage?.[0]);
+    check("Monster Prompts: Use on a save gives one card with its damage", viaPrompt.usage?.length === 1 && viaPrompt.damage?.length === 1 && viaPrompt.own && promptCard?.tiles.length === 1 && /^Save Apply/.test(promptCard.targets[0].actions), { ...viaPrompt, promptCard });
+    await shot("27-monster-prompts");
+    const mendPrompt = await clickUse("CC Vigor", true);
+    check("and so does Use on healing", mendPrompt.own && (await card(mendPrompt.usage?.[0]))?.tiles.length === 1 && !(await page.evaluate(id => cc.shown(id), mendPrompt.healing?.[0])), mendPrompt);
+  }
+  if ( !skip("mass-roller", "its damage") ) {
+    const mass = await page.evaluate(async () => {
+      const api = game.modules.get("mass-roller").api, ids = [...cc.ids()];
+      cc.select("CC Knight", "CC Ghoul");
+      const { message } = await api.roll({ type: "save", ability: "dex", dc: 15 });
+      await api.applyDamage(message, { formula: "4d6", type: "cold", onSave: "half" });
+      await new Promise(r => setTimeout(r, 1200));
+      const s = cc.since(ids), id = s.base?.find(id => game.messages.get(id).rolls[0] instanceof CONFIG.Dice.DamageRoll);
+      canvas.tokens.releaseAll();
+      return { id, card: cc.card(id), hp: cc.hp("CC Knight") };
+    }).catch(e => ({ error: e.message }));
+    check("Mass Roller: its damage has the card, without a second Apply", /^12 Cold/.test(mass.card?.tiles[0]) && !mass.card.targets.length && mass.hp === 188 && !mass.card.portrait, mass);
+    if ( mass.id ) await shotCard(mass.id, "28-mass-roller");
+    await page.evaluate(() => cc.heal());
+  }
+  if ( !skip("icc-automation", "its turn damage") ) {
+    const aura = await page.evaluate(async () => {
+      const boss = cc.tok("CC Abomination"), ids = [...cc.ids()];
+      await boss.actor.items.getName("CC Stench").update({ "flags.icc-automation.auto": { type: "aura", when: "turnEnd", radius: 500, formula: "2d8", damageType: "necrotic",
+        save: { ability: "con", dc: 17, onSave: "half" } } });
+      const combat = await Combat.create({ scene: canvas.scene.id, active: true });
+      await combat.createEmbeddedDocuments("Combatant", ["CC Abomination", "CC Knight"].map((n, i) => ({ tokenId: cc.tok(n).id, sceneId: canvas.scene.id, actorId: cc.tok(n).actorId, initiative: 20 - i })));
+      await combat.startCombat();
+      await combat.nextTurn();
+      await new Promise(r => setTimeout(r, 2500));
+      const id = cc.since(ids).damage?.[0];
+      await combat.delete();
+      await boss.actor.items.getName("CC Stench").unsetFlag("icc-automation", "auto");
+      return { id, text: cc.li(id)?.querySelector(".gscc-text")?.innerText, card: cc.card(id) };
+    });
+    check("ICC Automation: an aura's damage is the same card, with everyone in range and Apply", aura.card?.name === "CC Stench" && /^\d+ Necrotic 2d8/.test(aura.card.tiles[0])
+      && /^Each creature within 500 ft makes a DC 17/.test(aura.text) && /^Apply \d+ ½/.test(row(aura.card, "CC Knight").actions), aura);
+    if ( aura.id ) await shotCard(aura.id, "29-icc-automation");
   }
   if ( !skip("chat-trigger", "crit cut-ins") ) {
     await luck(0, 0.5);
@@ -628,6 +904,12 @@ try {
     check("Dice So Nice: the card gives no damage away while its dice are in the air", !early.some(e => e.flying && e.tiles), early);
     check("Dice So Nice: once they land, the card is complete", dsn.shown && dsn.card?.tiles.length === 3 && !dsn.card.waiting && await page.evaluate(s => !cc.shown(s.usage[0]) && !cc.shown(s.damage[0]), s), { ms, tiles: dsn.card?.tiles });
     await shot("16-dice");
+    const thrown = await page.evaluate(async () => { const ids = [...cc.ids()]; await cc.activity("CC Fireball").use({}, { configure: false }, {}); return ids; });
+    await page.waitForFunction(b => cc.since(b).damage, thrown, { timeout: 15000 });
+    const flying = await page.evaluate(b => { const s = cc.since(b); return { tiles: cc.card(s.usage[0])?.tiles.length, air: !!game.messages.get(s.damage[0])._dice3danimating }; }, thrown);
+    const { usage: [thrownId] } = await page.evaluate(b => cc.since(b), thrown);
+    await landed(thrownId);
+    check("and the same goes for a save's damage", !(flying.air && flying.tiles) && (await card(thrownId))?.tiles.length === 1, flying);
   }
   if ( !skip("autoanimations", "animations") ) {
     const twice = await page.evaluate(async () => {
