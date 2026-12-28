@@ -843,7 +843,7 @@ try {
       await new Promise(r => setTimeout(r, 2500));
       const id = cc.since(ids).damage?.[0];
       await combat.delete();
-      await boss.actor.items.getName("CC Stench").update({ "flags.icc-automation.auto": _del });
+      await boss.actor.items.getName("CC Stench").unsetFlag("icc-automation", "auto");
       return { id, text: cc.li(id)?.querySelector(".gscc-text")?.innerText, card: cc.card(id) };
     });
     check("ICC Automation: an aura's damage is the same card, with everyone in range and Apply", aura.card?.name === "CC Stench" && /^\d+ Necrotic 2d8/.test(aura.card.tiles[0])
