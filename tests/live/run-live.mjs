@@ -222,7 +222,7 @@ try {
     } catch { check(`${phase}: dnd5e's popup opens`, false); }
   };
   const hp = name => page.evaluate(name => cc.hp(name), name);
-  const shotCard = (id, name, on = page) => on.locator(`#chat .chat-message[data-message-id="${id}"]`).first().screenshot({ path: join(SHOTS, `${name}.png`) }).catch(e => console.log(`(no screenshot ${name}: ${e.message.split("\n")[0]})`));
+  const shotCard = (id, name, on = page) => on.locator(`#chat .chat-message[data-message-id="${id}"]`).first().screenshot({ path: join(SHOTS, `${name}.png`), timeout: 6000 }).catch(e => console.log(`(no screenshot ${name}: ${e.message.split("\n")[0]})`));
   const shot = (name, on = page) => on.screenshot({ path: join(SHOTS, `${name}.png`) });
 
   await login();
