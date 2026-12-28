@@ -44,6 +44,7 @@ dnd5e's own rolls and messages stay as they are. Nothing in dnd5e is replaced or
 Damage posted as a dnd5e `damage` (or `healing`) message gets the card with nothing more to do. Give it `system.targets` for
 the target lines and `system.onSave` for what a save does. To name the card, set
 `flags.grainserver-combat-cards.card` to `{ name, img }`; the message's flavor is then shown as text under the name.
+If the flavor starts with that name in bold (`<strong>Name</strong>: …`), for when the card isn't drawn, the card leaves it out.
 
 The designs are in `docs/superpowers/specs/`.
 

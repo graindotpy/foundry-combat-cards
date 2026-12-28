@@ -627,14 +627,14 @@ try {
   const macro = await page.evaluate(async () => {
     const roll = await new CONFIG.Dice.DamageRoll("3d6 + 2", {}, { type: "fire" }).evaluate();
     const plain = await roll.toMessage({ flavor: "Falling rocks" });
-    const named = await ChatMessage.implementation.create({ type: "damage", rolls: [roll], flavor: "Everyone within 10 feet of the forge takes the damage, <strong>without</strong> a save.",
+    const named = await ChatMessage.implementation.create({ type: "damage", rolls: [roll], flavor: "<strong>Forge heat</strong>: Everyone within 10 feet of the forge takes the damage, <strong>without</strong> a save.",
       system: { targets: [] }, flags: { "grainserver-combat-cards": { card: { name: "Forge heat", img: "icons/svg/fire.svg" } } } });
     return { plain: plain.id, named: named.id };
   });
   await settle(900);
   const macroCards = { plain: await card(macro.plain), named: await card(macro.named), text: await page.evaluate(id => cc.li(id).querySelector(".gscc-text")?.innerHTML, macro.named) };
   check("damage a macro rolls has the card too", macroCards.plain?.name === "Falling rocks" && /^11 Fire/.test(macroCards.plain.tiles[0]), macroCards.plain);
-  check("and a module can give it a name and a text", macroCards.named?.name === "Forge heat" && /<strong>without<\/strong>/.test(macroCards.text), macroCards);
+  check("and a module can give it a name and a text", macroCards.named?.name === "Forge heat" && /^Everyone within .*<strong>without<\/strong>/.test(macroCards.text), macroCards);
   await shotCard(macro.named, "25-named");
 
   phase = "deleting";

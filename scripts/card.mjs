@@ -27,7 +27,7 @@ export function drawCard(host, html) {
   // The header comes last: it takes elements out of dnd5e's message, which has to stay whole if anything else fails.
   const named = nameOf(view, html);
   const body = [
-    named.note ? h("p.gscc-text", {}, ...named.note.cloneNode(true).childNodes) : null,
+    named.note ? h("p.gscc-text", {}, ...withoutName(named.note, named.name)) : null,
     host.type === "attack" ? drawAttack(host) : drawSave(view, onSave),
     drawDamage(view, damages.slice(0, -1), fumbled || nobodyHurt(view)), drawTargets(view)
   ].filter(Boolean);
@@ -47,6 +47,18 @@ export function drawCard(host, html) {
   else for ( const child of native ) child.classList.add("gscc-native");
   content.prepend(card);
   if ( usage ) fillFromUsage(view, effects, details).catch(err => console.error(MODULE_ID, err));
+}
+
+/** A copy of a message's text, without the name in bold that it may start with: the header already shows that. */
+function withoutName(text, name) {
+  const copy = text.cloneNode(true);
+  const first = [...copy.childNodes].find(node => node.textContent.trim());
+  if ( (first?.nodeName === "STRONG") && (first.textContent.trim() === name) ) {
+    const rest = first.nextSibling;
+    first.remove();
+    if ( rest?.nodeType === Node.TEXT_NODE ) rest.textContent = rest.textContent.replace(/^\s*[:.]?\s*/, "");
+  }
+  return copy.childNodes;
 }
 
 /** The longest text of a message that still makes a name for its card. */
