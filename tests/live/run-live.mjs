@@ -620,8 +620,8 @@ try {
   check("and that save counts there, not on the first card", /Failed 10/.test(row(turns.later, "Knight").text) && /^Apply 24/.test(row(turns.later, "Knight").actions) && /Saved 20/.test(row(turns.first, "Knight").text), turns);
   await shotCard(later.damage?.[0], "24b-later-turn");
   await page.evaluate(id => game.messages.get(id).delete(), later.damage?.[0]); await settle(900);
-  const left = await page.evaluate(id => dnd5e.registry.messages.get(id, "save").length, ball.usage);
-  check("deleting the later card deletes its save and keeps the others", left === 2 && /Saved 20/.test(row(await card(ball.usage), "Knight").text), String(left));
+  const saves = await page.evaluate(id => dnd5e.registry.messages.get(id, "save").length, ball.usage);
+  check("deleting the later card deletes its save and keeps the others", saves === 2 && /Saved 20/.test(row(await card(ball.usage), "Knight").text), String(saves));
   const macro = await page.evaluate(async () => {
     const roll = await new CONFIG.Dice.DamageRoll("3d6 + 2", {}, { type: "fire" }).evaluate();
     const plain = await roll.toMessage({ flavor: "Falling rocks" });

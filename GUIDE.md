@@ -37,7 +37,7 @@ The popup has a **Damage** section at the bottom:
 
 The card shows the DC, what a success does to the damage, and the damage itself, already rolled. You only get a popup for the damage when there's a damage type to choose.
 
-Each target has a **Save** button that rolls its save, with the usual popup for advantage and modifiers. Players can click it for their own character. **Roll all** at the top rolls every save that's left, without a popup for each. If you had no target, select tokens and click **Roll save**.
+Each target has a **Save** button that rolls its save, with the usual popup for advantage and modifiers. Players can click it for their own character. **Roll all** at the top rolls every save that's left, without a popup for each. That includes any targeted player characters, so let players click theirs first if you want them to roll. If you had no target, select tokens and click **Roll save**.
 
 Once a creature has saved, its line says **Saved** or **Failed** with its total, and its **Apply** button changes to what it really takes: everything, half or nothing. When a creature with Legendary Resistance fails, a **Resist** button spends one and turns the failure into a success.
 
@@ -64,7 +64,7 @@ Each target has its own buttons:
 - **Undo** appears afterwards and gives the hit points back.
 - **The small arrow** opens the game's own damage panel, for anything else, such as double damage or ignoring a resistance.
 
-If you had no target, select one or more tokens and click **Apply to selected**.
+If you had no target, select one or more tokens and click **Apply to selected**. Damage that a macro posts as a plain roll has the look but no Apply button of its own: right-click it for Foundry's usual way to apply it.
 
 When an attack or spell also puts an effect on its target, the card has an **Add effect** button that puts it on the creatures that were hit or that failed their save.
 
