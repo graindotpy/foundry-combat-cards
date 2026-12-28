@@ -1,5 +1,6 @@
-/** Damage that rolls by itself after an attack, and the Damage section in dnd5e's attack popup that steers it. */
+/** Damage that rolls by itself after an attack or with a save, and the Damage section in dnd5e's attack popup. */
 import { MODULE_ID } from "./rules.mjs";
+import { pressed } from "./elements.mjs";
 
 const enabled = () => game.settings.get(MODULE_ID, "autoDamage");
 
@@ -38,13 +39,6 @@ export function rollDamage(attack, activity, { popup = false, event, bonus, type
   return activity.rollDamage(config, dialog, message);
 }
 
-/**
- * What dnd5e needs of a click: the keys held and where to put the popup. Given the element that was clicked as well, it
- * would take the message around it, which is the attack, for the one the damage came from.
- */
-const pressed = ({ altKey, ctrlKey, metaKey, shiftKey, clientX, clientY }) =>
-  ({ altKey, ctrlKey, metaKey, shiftKey, clientX, clientY });
-
 /* -------------------------------------------- */
 /*  Hooks                                       */
 /* -------------------------------------------- */
@@ -56,6 +50,29 @@ export async function onPostRollAttack(rolls, { subject }) {
   if ( !rollsDamage(subject) ) return;
   try { await rollDamage(attack, subject, picked.get(rolls[0])); }
   catch ( err ) { Hooks.onError(MODULE_ID, err, { log: "error", notify: "error" }); }
+}
+
+/**
+ * dnd5e.postUseActivity: roll the damage of a feature that asks for a save. dnd5e does the same by itself for features that
+ * only deal damage or heal.
+ */
+export function onPostUse(activity, config, { message }) {
+  // Used from a button in the chat, such as Monster Prompts': dnd5e would take the message around that button for the one
+  // its rolls came from, instead of this usage.
+  if ( config.event?.target?.closest?.("[data-message-id]") ) config.event = pressed(config.event);
+  if ( !enabled() || (config.subsequentActions === false) || (message?.documentName !== "ChatMessage") ) return;
+  if ( (activity.type !== "save") || !activity.damage?.parts?.length ) return;
+  rollSaveDamage(message, message.getAssociatedActivity({ scaled: true }) ?? activity)
+    .catch(err => Hooks.onError(MODULE_ID, err, { log: "error", notify: "error" }));
+}
+
+/** Roll what a feature deals to those it asked for a save. dnd5e's popup only opens when there's a damage type to pick. */
+async function rollSaveDamage(usage, activity) {
+  const system = { origin: usage.id };
+  // Whoever is targeted by now, which may be more than when it was used. If that's nobody, those it was used on.
+  if ( !game.user.targets.size ) system.targets = usage.system.toObject().targets;
+  const choice = activity.getDamageConfig().rolls.some(roll => roll.options?.types?.length > 1);
+  await activity.rollDamage({}, choice ? {} : { configure: false }, { data: { system } });
 }
 
 /** dnd5e.postAttackRollConfiguration: remember what the popup said about the damage. */

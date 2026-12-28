@@ -1,6 +1,6 @@
 /** Applying a card's damage through dnd5e, remembering what was applied to whom, and undoing it. */
 import { MODULE_ID, entryKey, hpLost, addApplied, undoHp } from "./rules.mjs";
-import { attackFor, refresh } from "./links.mjs";
+import { hostFor, isDamage, refresh } from "./links.mjs";
 
 /** Entries for damage messages this user may not change (a player taking a monster's damage), on this screen only. */
 const local = new Map();
@@ -69,7 +69,7 @@ async function store(message, key, entry) {
     return;
   }
   local.set(message.id, { ...local.get(message.id), [key]: entry });
-  refresh(attackFor(message));
+  refresh(hostFor(message) ?? message);
 }
 
 /* -------------------------------------------- */
@@ -93,8 +93,8 @@ export function onApplyDamage(actor, amount, options) {
   store(message, key, entry).catch(err => console.error(MODULE_ID, err));
 }
 
-/** The damage message some damage came from, if a card shows it. */
+/** The damage or healing message some hit points came from or went to. */
 function sourceOf(options) {
   const message = options.origin ?? options.originatingMessage;
-  return (message?.type === "damage") && attackFor(message) ? message : null;
+  return isDamage(message) ? message : null;
 }

@@ -1,7 +1,7 @@
 /** [Grainserver] Combat Cards: settings and hooks. */
 import { MODULE_ID } from "./rules.mjs";
-import { isCard, isHidden, attackFor, cardsOf, usageFor, leftovers, refresh, giveUp } from "./links.mjs";
-import { onPostRollAttack, onPostAttackConfiguration, onPreRollDamage, onPostBuildDamage, onRenderAttackPopup } from "./auto-damage.mjs";
+import { isCard, isHidden, hostFor, cardsOf, usageFor, leftovers, refresh, giveUp } from "./links.mjs";
+import { onPostRollAttack, onPostUse, onPostAttackConfiguration, onPreRollDamage, onPostBuildDamage, onRenderAttackPopup } from "./auto-damage.mjs";
 import { onPreApplyDamage, onApplyDamage } from "./applied.mjs";
 import { drawCard } from "./card.mjs";
 
@@ -19,6 +19,7 @@ Hooks.once("init", () => {
 
   // Rolling
   Hooks.on("dnd5e.postRollAttack", onPostRollAttack);
+  Hooks.on("dnd5e.postUseActivity", onPostUse);
   Hooks.on("dnd5e.postAttackRollConfiguration", onPostAttackConfiguration);
   Hooks.on("dnd5e.preRollDamageV2", onPreRollDamage);
   Hooks.on("dnd5e.postBuildDamageRollConfig", onPostBuildDamage);
@@ -36,38 +37,39 @@ Hooks.once("init", () => {
   Hooks.on("diceSoNiceRollComplete", id => {
     const message = game.messages.get(id);
     if ( message?.type === "attack" ) refresh(usageFor(message));
-    else redrawCardOf(message);
+    else if ( message ) refresh(hostFor(message) ?? (isCard(message) ? message : null));
   });
 });
 
 function onRender(message, html) {
+  const card = isCard(message);
   try {
-    if ( isCard(message) ) drawCard(message, html);
+    if ( card ) drawCard(message, html);
     else html.classList.toggle("gscc-hidden", isHidden(message));
   } catch ( err ) {
     console.error(MODULE_ID, err);
-    if ( message.type === "attack" ) giveUp(message);
+    if ( card ) giveUp(message);
   }
 }
 
-/** Draw the card a usage or damage message shows up on again. */
+/** Draw the card that a usage, a save or damage shows up on again. */
 function redrawCardOf(message) {
-  if ( message?.type === "damage" ) refresh(attackFor(message));
-  else if ( message?.type === "usage" ) cardsOf(message).forEach(refresh);
+  if ( message?.type === "usage" ) cardsOf(message).forEach(refresh);
+  else if ( message ) refresh(hostFor(message));
 }
 
-/** A deleted card takes its hidden messages with it; a deleted damage message goes from its card. */
+/** A deleted card takes its hidden messages with it; a deleted save or damage message goes from its card. */
 async function onDelete(message, options, userId) {
-  if ( message.type === "damage" ) return redrawCardOf(message);
-  if ( message.type !== "attack" ) return;
+  redrawCardOf(message);
   const ids = leftovers(message);
+  if ( !ids.length ) return;
   if ( (userId === game.user.id) && game.settings.get(MODULE_ID, "cards") ) {
-    const own = ids.filter(id => game.messages.get(id).canUserModify(game.user, "delete"));
+    const own = ids.filter(id => game.messages.get(id)?.canUserModify(game.user, "delete"));
     if ( own.length ) await ChatMessage.implementation.deleteDocuments(own);
   }
   else for ( const id of ids ) refresh(game.messages.get(id));
 }
 
 function redrawAll() {
-  for ( const message of game.messages ) if ( ["usage", "attack", "damage"].includes(message.type) ) refresh(message);
+  for ( const message of game.messages ) refresh(message);
 }

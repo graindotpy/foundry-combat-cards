@@ -38,4 +38,4 @@ It has to work with the other Grainserver modules, so it is our own module.
 
 ## Not in the first version
 
-Save spells and healing (next), and applying damage without a click.
+Save spells and healing (added in 0.2, see `2026-12-28-every-damage-roll-design.md`), and applying damage without a click.

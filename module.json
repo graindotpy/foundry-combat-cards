@@ -1,8 +1,8 @@
 {
   "id": "grainserver-combat-cards",
   "title": "[Grainserver] Combat Cards",
-  "description": "Rolls the damage as soon as you attack, hit or miss, and shows the attack, the damage by type and who it hit on one tidy chat card.",
-  "version": "0.1.0",
+  "description": "Shows every attack, saving throw, damage and healing roll on one tidy chat card, and rolls the damage straight away.",
+  "version": "0.2.0",
   "authors": [{ "name": "graindotpy" }],
   "compatibility": { "minimum": "14", "verified": "14.371", "maximum": "14" },
   "relationships": {

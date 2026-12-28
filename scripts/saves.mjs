@@ -1,0 +1,68 @@
+/** Saving throws asked for by a usage message: what was asked, who rolled what, and rolling them. */
+import { saveState } from "./rules.mjs";
+import { savesFor, rolling } from "./links.mjs";
+import { targetActor, pressed } from "./elements.mjs";
+
+/** The saving throws a feature asks for: `[{ ability, dc }]`, one for each ability the target may choose from. */
+export const askedBy = usage => (usage?.type === "usage" ? usage.system.buttons : [])
+  .filter(button => button.action === "rollSave")
+  .map(({ dataset }) => ({ ability: dataset.ability, dc: Number.isFinite(dataset.dc) ? dataset.dc : null }));
+
+/** Whether the viewer may roll a feature's saves for creatures of their own, by dnd5e's rule for its button. */
+export const mayRoll = usage => usage.system.buttons.some(b => (b.action === "rollSave") && (b.visibility === "all"))
+  || game.user.isGM || !!usage.getAssociatedActor()?.isOwner;
+
+/**
+ * The latest save of each creature.
+ * @returns {{ message: ChatMessage5e, token: string|null, actor: string|null, total: number, state: string }[]}
+ */
+export function savesOf(usage) {
+  const found = new Map();
+  for ( const message of usage ? savesFor(usage) : [] ) {
+    const [roll] = message.rolls;
+    const token = message.getAssociatedToken()?.uuid ?? null;
+    const actor = message.getAssociatedActor()?.uuid ?? null;
+    if ( !roll || !(token ?? actor) ) continue;
+    const state = rolling(message) ? "rolling" : saveState({
+      total: roll.total, target: roll.options.target, resisted: message.system.forceSuccess, showResult: message.system.displayResult
+    });
+    // What it does to the damage doesn't depend on who may be told, just as in dnd5e's own damage tray.
+    const saved = (state !== "rolling")
+      && (saveState({ total: roll.total, target: roll.options.target, resisted: message.system.forceSuccess, showResult: true }) === "saved");
+    found.set(token ?? actor, { message, token, actor, total: roll.total, formula: roll.formula, state, saved });
+  }
+  return [...found.values()];
+}
+
+/** The save a target rolled. */
+export const saveOf = (target, saves) =>
+  saves.find(s => target.token && (s.token === target.token)) ?? saves.find(s => !(s.token && target.token) && s.actor && (s.actor === target.actor)) ?? null;
+
+/**
+ * Roll a creature's save, as dnd5e's own button does. With a choice of abilities it's the creature's best one.
+ * @param {ChatMessage5e} usage
+ * @param {object} target            Its target descriptor, or just `{ token }` or `{ actor }`.
+ * @param {object} [options]
+ * @param {Event} [options.event]    The click that asked for it.
+ * @param {boolean} [options.popup]  Ask with dnd5e's popup.
+ */
+export async function rollSave(usage, target, { event, popup = true } = {}) {
+  const actor = targetActor(target);
+  const activity = usage.getAssociatedActivity({ scaled: true });
+  if ( !actor ) return;
+  const bonusOf = ({ ability }) => actor.system.abilities?.[ability]?.save?.value ?? -Infinity;
+  const { ability, dc } = askedBy(usage).reduce((best, next) => (bonusOf(next) > bonusOf(best) ? next : best));
+  const config = { ability, target: dc ?? undefined };
+  if ( event ) config.event = pressed(event);
+  const { BasicRoll } = CONFIG.Dice;
+  const bonus = BasicRoll.constructParts({
+    activityBonus: BasicRoll.replaceFormulaData(activity?.save?.bonus ?? "", activity?.getRollData() ?? {}, { missing: 0 })
+  });
+  if ( bonus.parts.length ) config.rolls = [bonus];
+  const document = target.token ? fromUuidSync(target.token, { strict: false }) : null;
+  const token = document ?? actor.token ?? actor.getActiveTokens?.(false, true)[0] ?? undefined;
+  await actor.rollSavingThrow(config, popup ? {} : { configure: false }, { data: {
+    speaker: ChatMessage.implementation.getSpeaker({ actor, token }),
+    system: { ...activity?.messageSources, origin: usage.id }
+  } });
+}
