@@ -694,6 +694,21 @@ try {
   await settle(600);
   const theirSave = { player: (await card(atPlayer.usage, playerPage)).targets[0], gm: (await card(atPlayer.usage)).targets[0] };
   check("they see what they rolled, the GM sees whether it was enough", /Rolled 10/.test(theirSave.player.text) && /Failed 10/.test(theirSave.gm.text) && /^Apply/.test(theirSave.gm.actions), theirSave);
+  const trap = await page.evaluate(async () => {
+    const roll = await new CONFIG.Dice.DamageRoll("2d6", {}, { type: "fire" }).evaluate();
+    const { id, uuid, name } = cc.tok("CC Cleric").document, actor = cc.tok("CC Cleric").actor;
+    return (await ChatMessage.implementation.create({ type: "damage", rolls: [roll], flavor: "The floor bursts into flame.",
+      system: { onSave: "half", targets: [{ actor: actor.uuid, token: uuid, name, img: actor.img, ac: 15 }] },
+      flags: { "grainserver-combat-cards": { card: { name: "Fire trap", save: { ability: "dex", dc: 14 } } } } })).id;
+  });
+  await settle(900);
+  const trapCard = await card(trap, playerPage);
+  check("a save that a macro's damage asks for has a button for the player, without the DC", trapCard.name === "Fire trap" && /Dexterity save/.test(trapCard.label)
+    && !/14/.test(trapCard.total) && trapCard.targets[0]?.actions === "Save", trapCard);
+  await pressAndRoll(trap, '[data-gscc="save"]', playerPage);
+  await settle(600);
+  const trapSave = { player: (await card(trap, playerPage)).targets[0], gm: (await card(trap)).targets[0] };
+  check("and both see it on the card", /Rolled/.test(trapSave.player?.text) && /Saved|Failed/.test(trapSave.gm?.text), trapSave);
   await page.evaluate(() => game.settings.set("dnd5e", "allowPlayerDamageTray", true));
   await playerPage.waitForTimeout(500);
   await playerPage.evaluate(id => ui.chat.updateMessage(game.messages.get(id)), onPlayer.attack); await settle(600);
@@ -849,8 +864,33 @@ try {
       return { id, text: cc.li(id)?.querySelector(".gscc-text")?.innerText, card: cc.card(id) };
     });
     check("ICC Automation: an aura's damage is the same card, with everyone in range and Apply", aura.card?.name === "CC Stench" && /^\d+ Necrotic 2d8/.test(aura.card.tiles[0])
-      && /^Each creature within 500 ft makes a DC 17/.test(aura.text) && /^Apply \d+ ½/.test(row(aura.card, "CC Knight").actions), aura);
-    if ( aura.id ) await shotCard(aura.id, "29-icc-automation");
+      && /^Each creature within 500 ft makes a DC 17/.test(aura.text) && /Apply \d+ ½/.test(row(aura.card, "CC Knight").actions), aura);
+    if ( aura.id ) {
+      check("ICC Automation: an aura that needs a save asks for it on the card", aura.card.total === "DC17" && /^Constitution save/.test(aura.card.label)
+        && /^Save Apply/.test(row(aura.card, "CC Knight").actions), aura.card);
+      await shotCard(aura.id, "29-icc-automation");
+      const saveOf = name => pressAndRoll(aura.id, `.gscc-target:has-text("${name}") [data-gscc="save"]`);
+      const before = await page.evaluate(() => [...cc.ids()]);
+      await luck(0.5); await saveOf("CC Knight");
+      await luck(0); await saveOf("CC Cleric");
+      await luck(0.5);
+      const saved = await card(aura.id), full = Number(/^\d+/.exec(saved.tiles[0])?.[0]);
+      check("a failed save takes everything, a successful one half", /Failed/.test(row(saved, "CC Knight").text) && row(saved, "CC Knight").actions.startsWith(`Apply ${full} `)
+        && /Saved/.test(row(saved, "CC Cleric").text) && row(saved, "CC Cleric").actions.startsWith(`Apply ${Math.floor(full / 2)} Full`), saved.targets);
+      await shotCard(aura.id, "29b-icc-automation-saves");
+      const rolls = await page.evaluate(ids => (cc.since(ids).save ?? []).map(id => ({ id, gmOnly: game.messages.get(id).whisper.length > 0
+        && game.messages.get(id).whisper.every(u => game.users.get(u).isGM), shown: cc.shown(id), origin: game.messages.get(id)._source.system.origin })), before);
+      check("the saves are on the card, and only the GM gets them", rolls.length === 2 && rolls.every(r => r.gmOnly && !r.shown && r.origin === aura.id), rolls);
+      await press(aura.id, '.gscc-target:has-text("CC Cleric") [data-gscc="apply"]');
+      check("Apply takes half off whoever saved", await hp("CC Cleric") === 200 - Math.floor(full / 2), await hp("CC Cleric"));
+      await press(aura.id, '[data-gscc="saves"]');
+      const all = await card(aura.id);
+      check("Roll all rolls the saves that are left", all.targets.length > 2 && all.targets.every(t => /Saved|Failed/.test(t.text)), all.targets);
+      await page.evaluate(id => game.messages.get(id).delete(), aura.id); await settle(900);
+      const orphans = await page.evaluate(ids => (cc.since(ids).save ?? []).length, before);
+      check("deleting the card deletes its saves", orphans === 0, String(orphans));
+      await page.evaluate(() => cc.heal());
+    }
   }
   if ( !skip("chat-trigger", "crit cut-ins") ) {
     await luck(0, 0.5);
@@ -873,14 +913,19 @@ try {
       cc.target("CC Knight");
     });
     await settle(3000);
-    ids = await page.evaluate(() => [...cc.ids()]);
-    const clicked = await page.evaluate(async () => {
-      const buttons = ui.ARGON.components.main.flatMap(p => p._buttons ?? []);
+    // Argon draws its bar in its own time, and again when it's bound to a token.
+    const findButton = () => {
+      const buttons = (ui.ARGON.components?.main ?? []).flatMap(p => p._buttons ?? []);
       const flat = buttons.flatMap(b => [b, ...(b.panel?._buttons ?? [])]);
-      const b = flat.find(b => b.item?.name === "CC Cleaver" || b.activity?.item?.name === "CC Cleaver");
-      if ( !b ) return false;
-      b.element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
-      return true;
+      return flat.find(b => (b.item?.name === "CC Cleaver" || b.activity?.item?.name === "CC Cleaver") && b.element?.isConnected);
+    };
+    await page.evaluate(`cc.argonButton = ${findButton}`);
+    await page.waitForFunction(() => !!cc.argonButton(), null, { timeout: 15000 }).catch(() => {});
+    ids = await page.evaluate(() => [...cc.ids()]);
+    const clicked = await page.evaluate(() => {
+      const b = cc.argonButton();
+      b?.element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+      return !!b;
     });
     const asked = clicked && await page.waitForSelector(POPUP, { timeout: 8000 }).then(() => true, () => false);
     if ( asked ) {

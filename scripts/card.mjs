@@ -19,7 +19,8 @@ export function drawCard(host, html) {
   const damages = damagesFor(host);
   const damage = damages.at(-1) ?? null;
   const usage = usageFor(host);
-  const view = { host, damage, usage, ready: isDamage(damage) && !rolling(damage) ? damage : null, rows: rowsOf(host, damage, usage) };
+  const view = { host, damage, usage, asker: usage ?? host, ready: isDamage(damage) && !rolling(damage) ? damage : null };
+  view.rows = rowsOf(view);
   const fumbled = (host.type === "attack") && !view.rows.length && host.system.displayResult && host.rolls[0].isFumble;
   // dnd5e says "half" by default, also for a save against something that deals no damage.
   const deals = usage?.getAssociatedActivity()?.damage;
@@ -246,7 +247,7 @@ function askDamage(attack, usage, event) {
 }
 
 async function onClick(event, view) {
-  const { host, damage, usage } = view;
+  const { host, damage, usage, asker } = view;
   const target = event.target.closest("[data-gscc]");
   // The arrow and the name open the details, but the attacker's name selects its token.
   if ( !target || event.target.closest(".message-sender, .message-metadata") ) return;
@@ -264,7 +265,7 @@ async function onClick(event, view) {
         break;
       }
       case "undo": await undo(damage, key); break;
-      case "save": await rollSave(usage, target.dataset, { event, turn: turnOf(host, usage) }); break;
+      case "save": await rollSave(asker, target.dataset, { event, turn: turnOf(host, usage) }); break;
       case "saves": await rollSaves(view, event); break;
       case "resist": {
         const save = game.messages.get(target.dataset.message);

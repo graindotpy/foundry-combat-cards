@@ -31,7 +31,8 @@ dnd5e's own rolls and messages stay as they are. Nothing in dnd5e is replaced or
   - a save, damage or healing feature: the usage message, hiding its saves and damage. Its own contents are the details;
   - any other damage or healing message, and plain messages whose rolls are all dnd5e `DamageRoll`s and that have no
     content of their own: the message itself.
-- **Saves** (`scripts/saves.mjs`): `Actor5e#rollSavingThrow` with the usage as `system.origin`, as dnd5e's own button does.
+- **Saves** (`scripts/saves.mjs`): `Actor5e#rollSavingThrow` with the usage as `system.origin`, as dnd5e's own button does. Damage
+  from another module can ask for saves by itself (see below).
 - **Applying** (`scripts/applied.mjs`): through dnd5e's `Actor5e#applyDamage`. What each creature lost is kept in
   `flags.grainserver-combat-cards.applied` on the damage or healing message for Undo. Damage applied with dnd5e's own tray counts
   too.
@@ -45,6 +46,9 @@ Damage posted as a dnd5e `damage` (or `healing`) message gets the card with noth
 the target lines and `system.onSave` for what a save does. To name the card, set
 `flags.grainserver-combat-cards.card` to `{ name, img }`; the message's flavor is then shown as text under the name.
 If the flavor starts with that name in bold (`<strong>Name</strong>: …`), for when the card isn't drawn, the card leaves it out.
+For a saving throw, add `save: { ability: "con", dc: 17 }` to that flag, on a message without `system.origin`: the card then
+has the DC and a Save button per target. Everyone who can read the message may roll for their own creatures. Saves against a
+whispered message go to the GM only. They're ordinary dnd5e saves with the damage message as their `system.origin`.
 
 The designs are in `docs/superpowers/specs/`.
 

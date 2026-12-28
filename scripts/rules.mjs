@@ -146,6 +146,19 @@ export function saveState({ total, target, resisted, showResult }) {
   return resisted || (total >= target) ? "saved" : "failed";
 }
 
+/**
+ * The saving throw that another module's damage message asks for, from the flag it names its card with.
+ * @param {{ save?: { ability: string, dc?: number } }} [card]
+ * @param {string[]} abilities  The abilities there are.
+ * @returns {{ ability: string, dc: number|null }|null}
+ */
+export function saveFromFlag(card, abilities) {
+  const { ability, dc } = card?.save ?? {};
+  if ( !abilities.includes(ability) ) return null;
+  const number = Number.parseInt(dc);
+  return { ability, dc: Number.isFinite(number) ? number : null };
+}
+
 /** The part of the damage a creature takes: all of it, unless it saved. */
 export function saveMultiplier(onSave, saved) {
   if ( !saved ) return 1;

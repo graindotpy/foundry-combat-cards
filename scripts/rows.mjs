@@ -14,13 +14,13 @@ const mayApply = () => game.user.isGM || dnd5e.settings.allowPlayerDamageTray;
  * @property {object|null} save     The creature's save, for a feature that asks for one.
  */
 
-/** Who a card is about. @returns {Row[]} */
-export function rowsOf(host, damage, usage) {
+/** Who a card is about. `asker` is the message that asks for a saving throw, if one does. @returns {Row[]} */
+export function rowsOf({ host, damage, usage, asker }) {
   if ( host.type === "attack" ) {
     const rows = host.system.evaluatedTargets.map(target => ({ target, state: judge(host, target), save: null }));
     return rows.sort((a, b) => (a.state && b.state ? a.target.isMiss - b.target.isMiss : 0));
   }
-  const saves = askedBy(usage).length ? savesOf(host) : [];
+  const saves = askedBy(asker).length ? savesOf(host) : [];
   const targets = new Map();
   // The damage may have been rolled for other targets than the feature was used on, and on a later turn it's only them.
   const aimedAt = damage?.system.targets ?? [];
@@ -60,7 +60,7 @@ function describe({ token, actor, name }) {
 /* -------------------------------------------- */
 
 export function drawTargets(view) {
-  const { host, ready, rows, usage } = view;
+  const { host, ready, rows } = view;
   const applied = ready ? appliedFrom(ready) : {};
   const section = h("section.gscc-targets");
   const seen = new Set();
@@ -85,7 +85,7 @@ export function drawTargets(view) {
   return section.children.length ? section : null;
 }
 
-function drawTarget({ host, ready, usage }, { target, actor, key, state, save, entry }) {
+function drawTarget({ host, ready, asker }, { target, actor, key, state, save, entry }) {
   const showAC = (host.type === "attack") && (game.user.isGM || (dnd5e.settings.attackRollVisibility === "all"));
   const facts = [];
   if ( showAC && ("ac" in target) ) facts.push(target.ac === null ? t("Targets.Cover") : t("Targets.AC", { ac: target.ac }));
@@ -96,7 +96,7 @@ function drawTarget({ host, ready, usage }, { target, actor, key, state, save, e
     if ( types.length ) facts.push(t(`Targets.${trait}`, { types: list(types.map(type => (typeConfig(type)?.label ?? type).toLowerCase())) }));
   }
   const buttons = [];
-  const waiting = !save && !entry && !!askedBy(usage).length && !!actor?.isOwner && mayRoll(usage);
+  const waiting = !save && !entry && !!askedBy(asker).length && !!actor?.isOwner && mayRoll(asker);
   if ( waiting ) buttons.push(h("button.gscc-first", { "data-gscc": "save", "data-token": target.token, "data-actor": target.actor }, icon("fa-shield-heart"), t("Save.Roll")));
   const canResist = (state !== "rolling") && !!save?.message.system.canResist;
   if ( canResist ) buttons.push(h("button.gscc-first", {
@@ -150,19 +150,19 @@ const moreButton = host => h("button.gscc-more", {
 /* -------------------------------------------- */
 
 /** The rows whose save the viewer could roll now. */
-const unrolled = ({ rows, usage }) => (mayRoll(usage) ? rows.filter(row => !row.save && targetActor(row.target)?.isOwner) : []);
+const unrolled = ({ rows, asker }) => (mayRoll(asker) ? rows.filter(row => !row.save && targetActor(row.target)?.isOwner) : []);
 
 /** What the target has to save against, and a button for everyone at once. */
 export function drawSave(view, onSave) {
-  const { usage, rows } = view;
-  const asked = askedBy(usage);
+  const { asker, rows } = view;
+  const asked = askedBy(asker);
   if ( !asked.length ) return null;
   const { abilities } = CONFIG.DND5E;
   const names = new Intl.ListFormat(game.i18n.lang, { type: "disjunction" }).format(asked.map(a => abilities[a.ability]?.label ?? a.ability));
   const { dc } = asked[0];
-  const known = Number.isFinite(dc) && usage.shouldDisplayChallenge;
+  const known = Number.isFinite(dc) && asker.shouldDisplayChallenge;
   const many = unrolled(view).length > 1;
-  const loose = !rows.length && mayRoll(usage);
+  const loose = !rows.length && mayRoll(asker);
   return h("section.gscc-attack.gscc-save", {},
     h("strong.gscc-total", {}, known ? h("small", {}, t("Save.DC")) : null, known ? String(dc) : icon("fa-shield-heart")),
     h("span.gscc-label", {}, h("span", {}, t("Save.Save", { ability: names })), " ",
@@ -178,12 +178,12 @@ export async function rollSaves(view, event) {
   const rows = unrolled(view);
   const turn = turnOf(view.host, view.usage);
   if ( rows.length ) {
-    for ( const { target } of rows ) await rollSave(view.usage, target, { event, popup: false, turn });
+    for ( const { target } of rows ) await rollSave(view.asker, target, { event, popup: false, turn });
     return;
   }
   const tokens = (canvas.tokens?.controlled ?? []).filter(token => token.actor?.isOwner);
-  if ( tokens.length ) for ( const token of tokens ) await rollSave(view.usage, { token: token.document.uuid }, { event, turn });
-  else if ( game.user.character ) await rollSave(view.usage, { actor: game.user.character.uuid }, { event, turn });
+  if ( tokens.length ) for ( const token of tokens ) await rollSave(view.asker, { token: token.document.uuid }, { event, turn });
+  else if ( game.user.character ) await rollSave(view.asker, { actor: game.user.character.uuid }, { event, turn });
   else ui.notifications.warn(t("Targets.NoneSelected"));
 }
 

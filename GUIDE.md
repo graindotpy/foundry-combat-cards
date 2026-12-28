@@ -41,6 +41,8 @@ Each target has a **Save** button that rolls its save, with the usual popup for 
 
 Once a creature has saved, its line says **Saved** or **Failed** with its total, and its **Apply** button changes to what it really takes: everything, half or nothing. When a creature with Legendary Resistance fails, a **Resist** button spends one and turns the failure into a success, shown as **Resisted**.
 
+Auras, curses and death bursts from the Icecrown Citadel Automation module work the same way when they need a save. Those cards are only for the GM, and so are the saves rolled from them. When a player rolls their own save from their sheet instead, press **Apply** if they fail, and **½** if they succeed and the ability still does half.
+
 ### Healing
 
 A healing spell or feature shows the healing in green, with a **Heal** button for each target. If it only works on the one using it, such as Second Wind, that creature is already on the card.
