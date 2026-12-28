@@ -132,28 +132,31 @@
     --gscc-type: var(--dnd5e-color-gold);
     --gscc-ink: color-mix(in oklab, var(--gscc-type) 58%, var(--color-text-primary));
     --icon-fill: var(--gscc-ink);
-    --icon-size: 22px;
+    --icon-size: 20px;
     display: grid;
-    flex: 1 1 118px;
-    grid-template-columns: 22px 1fr;
+    flex: 1 1 auto;
+    grid-template-columns: 20px 1fr;
     align-items: center;
-    column-gap: 8px;
-    padding: 7px 9px;
+    column-gap: 7px;
+    min-inline-size: 118px;
+    padding: 7px 8px;
     background: color-mix(in oklab, var(--gscc-type) 20%, transparent);
     border-inline-start: 3px solid var(--gscc-ink);
     border-radius: 4px;
-    dnd5e-icon { display: block; block-size: 22px; }
+    dnd5e-icon { display: block; block-size: 20px; }
     > :not(dnd5e-icon) { grid-column: 2; }
   }
   .gscc-amount {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
     column-gap: 6px;
+    white-space: nowrap;
     strong { font-family: var(--dnd5e-font-roboto-slab); font-size: 24px; line-height: 1; }
-    span { color: var(--gscc-ink); font-weight: bold; }
+    span { color: var(--gscc-ink); font-family: var(--dnd5e-font-roboto-condensed); font-size: var(--font-size-14); font-weight: bold; }
   }
+  /* The amount and its type decide how many tiles fit in a row; the dice wrap in the room there is. */
   .gscc-dice {
+    contain: inline-size;
     margin-block-start: 3px;
     color: var(--gscc-soft);
     font-family: var(--dnd5e-font-roboto-condensed);
@@ -170,7 +173,7 @@
   }
   .gscc-note, .gscc-wait { margin: 6px 2px 0; color: var(--gscc-soft); font-family: var(--dnd5e-font-roboto-condensed); font-size: var(--font-size-12); }
   .gscc-wait { margin: 0; padding: 10px 0; text-align: center; i { margin-inline-end: 6px; } }
-  .gscc-missed .gscc-tiles, .gscc-missed .gscc-all { opacity: .5; filter: saturate(.5); }
+  .gscc-missed .gscc-tiles, .gscc-missed .gscc-all { opacity: .65; filter: saturate(.5); }
   button.gscc-wide { inline-size: 100%; }
 
   /* Targets */
@@ -248,11 +251,15 @@
     .message-content { display: block; }
     .chat-card { gap: 6px; }
   }
-  &.gscc-open .gscc-details { padding: 8px; border-block-start: var(--gscc-line); }
+  &.gscc-open .gscc-details {
+    padding: 8px;
+    border-block-start: var(--gscc-line);
+    .card-description { border-block-start: none; }
+  }
   &:not(.gscc-open) .gscc-details {
     .message-content { padding: 0; }
     .message-content > :not(.chat-card, .minions-group), .chat-card > :not(.minions-group) { display: none; }
-    .minions-group { margin: 0; padding: 8px; border-block-start: var(--gscc-line); }
+    .minions-group { margin: 0; padding: 8px; border: none; border-block-start: var(--gscc-line); border-radius: 0; }
   }
 }
 
