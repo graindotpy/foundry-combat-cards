@@ -1,6 +1,7 @@
 /** Damage that rolls by itself after an attack or with a save, and the Damage section in dnd5e's attack popup. */
 import { MODULE_ID } from "./rules.mjs";
 import { pressed } from "./elements.mjs";
+import { isNewTurn } from "./links.mjs";
 
 const enabled = () => game.settings.get(MODULE_ID, "autoDamage");
 
@@ -81,8 +82,14 @@ export function onPostAttackConfiguration(rolls, config, dialog, message) {
   picked.set(rolls[0], { ...read(sections.get(config)), rollMode: message.rollMode });
 }
 
-/** dnd5e.preRollDamageV2: use the damage types picked for this attack. */
-export function onPreRollDamage(config) {
+/** dnd5e.preRollDamageV2: use the damage types picked for this attack, and on a later turn whoever is targeted by now. */
+export function onPreRollDamage(config, dialog, message) {
+  // dnd5e's button on a card takes the targets of when the feature was used.
+  const card = config.event?.target?.closest?.("[data-message-id]")?.dataset.messageId;
+  if ( game.user.targets.size && isNewTurn(game.messages.get(card)) ) {
+    const { targets } = dnd5e.dataModels.chatMessage.DamageMessageData.schema.fields;
+    foundry.utils.setProperty(message, "data.system.targets", targets.constructor.getDescriptors());
+  }
   const { types } = config[MODULE_ID] ?? {};
   for ( const [index, type] of Object.entries(types ?? {}) ) {
     const options = config.rolls?.[index]?.options;

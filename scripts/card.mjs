@@ -74,7 +74,9 @@ function drawHeader({ host, damage, usage }, html, { item, img, name }) {
   const activity = host.getAssociatedActivity();
   // dnd5e's own sender and controls move here, so clicking the name still selects the token and the menu still opens.
   const sender = html.querySelector(".message-sender");
-  const whisper = html.querySelector(".whisper-to");
+  // Plain messages have dnd5e's older header, with a portrait and the whisper line in the sender.
+  const line = host.whisper?.length ? sender?.querySelector(".subtitle")?.textContent.trim() : "";
+  const whisper = html.querySelector(".whisper-to") ?? (line ? h("span.whisper-to", {}, line) : null);
   const metadata = html.querySelector(".message-metadata");
   const details = (host.type === "attack") || (host === usage) ? usage : null;
   const toggle = details ? h("button.gscc-toggle.unbutton", {

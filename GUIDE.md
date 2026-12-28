@@ -39,7 +39,7 @@ The card shows the DC, what a success does to the damage, and the damage itself,
 
 Each target has a **Save** button that rolls its save, with the usual popup for advantage and modifiers. Players can click it for their own character. **Roll all** at the top rolls every save that's left, without a popup for each. That includes any targeted player characters, so let players click theirs first if you want them to roll. If you had no target, select tokens and click **Roll save**.
 
-Once a creature has saved, its line says **Saved** or **Failed** with its total, and its **Apply** button changes to what it really takes: everything, half or nothing. When a creature with Legendary Resistance fails, a **Resist** button spends one and turns the failure into a success.
+Once a creature has saved, its line says **Saved** or **Failed** with its total, and its **Apply** button changes to what it really takes: everything, half or nothing. When a creature with Legendary Resistance fails, a **Resist** button spends one and turns the failure into a success, shown as **Resisted**.
 
 ### Healing
 
@@ -60,7 +60,7 @@ Click the name or the arrow beside it to open the description and the original b
 Each target has its own buttons:
 
 - **Apply** takes the damage off that creature. The number on the button already allows for its save, resistances and immunities.
-- **½** applies half. After a successful save it's **Full** instead.
+- **½** applies half. After a successful save it's **Full** instead, and it isn't there when a success means no damage at all.
 - **Undo** appears afterwards and gives the hit points back.
 - **The small arrow** opens the game's own damage panel, for anything else, such as double damage or ignoring a resistance.
 
@@ -70,7 +70,7 @@ When an attack or spell also puts an effect on its target, the card has an **Add
 
 ### Rolling the damage again on a later turn
 
-Some spells, such as Spirit Guardians, deal their damage again every round. Open the original card and click its **Damage** button. If it's more than a couple of minutes since the last roll, the new damage gets its own card at the bottom of the chat, so nobody has to scroll up for it. It has its own Save buttons, because creatures save again each time.
+Some spells, such as Spirit Guardians, deal their damage again every round. Open the original card and click its **Damage** button. If it's more than a couple of minutes since the last roll, the new damage gets its own card at the bottom of the chat, so nobody has to scroll up for it. It's for whoever you have targeted by then, and it has its own Save buttons, because creatures save again each time.
 
 ### What players see
 

@@ -5,7 +5,7 @@
  * - the usage of a save, damage or healing feature hosts its saving throws and its damage;
  * - damage with neither, such as from a link in a description, is a card by itself.
  */
-import { MODULE_ID, attackOf, damagesOf, damagesOnUsage, turnsOf, savesByTurn, deletedWith } from "./rules.mjs";
+import { MODULE_ID, AGAIN, attackOf, damagesOf, damagesOnUsage, turnsOf, savesByTurn, deletedWith } from "./rules.mjs";
 
 const originId = message => message?._source.system?.origin ?? null;
 const link = message => ({
@@ -108,6 +108,13 @@ export function turnOf(host, usage) {
   const { turns } = turnsFrom(usage);
   const turn = turnAt(host, turns);
   return turn ? turns[turn][0].id : usage.id;
+}
+
+/** Whether damage rolled now from a feature's card is for a new turn, and gets a card of its own. */
+export function isNewTurn(usage) {
+  if ( !isOwnUsage(usage) ) return false;
+  const last = turnsFrom(usage).turns.at(-1).at(-1);
+  return !!last && (Date.now() - last.time > AGAIN);
 }
 
 const onUsage = usage => damagesOnUsage(link(usage), damageFrom(usage.id).map(link)).map(d => byId(d.id));

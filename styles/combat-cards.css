@@ -89,6 +89,8 @@
       font-variant: normal;
       &:hover { color: var(--color-text-primary); text-shadow: none; }
       &:not(:last-child)::after { content: ", "; }
+      .avatar, .subtitle { display: none; }
+      .name-stacked, .title { display: inline; color: inherit; font: inherit; }
     }
   }
   .message-metadata { display: flex; align-items: center; gap: 6px; font-size: var(--font-size-10); white-space: nowrap; }
@@ -198,7 +200,7 @@
   }
   .gscc-note, .gscc-wait { margin: 6px 2px 0; color: var(--gscc-soft); font-family: var(--dnd5e-font-roboto-condensed); font-size: var(--font-size-12); }
   .gscc-wait { margin: 0; padding: 10px 0; text-align: center; i { margin-inline-end: 6px; } }
-  .gscc-missed .gscc-tiles, .gscc-missed .gscc-all { opacity: .65; filter: saturate(.5); }
+  .gscc-missed .gscc-tiles, .gscc-missed .gscc-all { opacity: .8; filter: saturate(.35); }
   button.gscc-wide { inline-size: 100%; }
 
   /* Targets */

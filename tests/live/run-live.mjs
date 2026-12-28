@@ -158,6 +158,7 @@ try {
           targets: [...card.querySelectorAll(".gscc-target")].map(row => ({ text: text(row.querySelector(".gscc-who")), actions: text(row.querySelector(".gscc-actions")) })),
           effects: [...card.querySelectorAll(".gscc-effect")].map(text), open: seen(card.querySelector(".gscc-details")),
           native: [...li.querySelectorAll(".gscc-native")].some(seen), wide: li.scrollWidth > li.clientWidth + 1,
+          portrait: [...card.querySelectorAll(".gscc-top .message-sender img, .gscc-top .message-sender video")].some(seen),
           tray: seen(card.querySelector(".gscc-tray damage-application"))
         };
       },
@@ -525,7 +526,7 @@ try {
   await settle(600);
   now = await card(ball.usage);
   const spent = await page.evaluate(() => cc.tok("CC Abomination").actor.system.resources.legres.spent);
-  check("Resist spends a legendary resistance and counts as a success", spent === 1 && /Saved 10/.test(row(now, "Abomination").text) && /^Apply 6 Full/.test(row(now, "Abomination").actions), { spent, targets: now?.targets });
+  check("Resist spends a legendary resistance and counts as a success", spent === 1 && /Resisted 10/.test(row(now, "Abomination").text) && /^Apply 6 Full/.test(row(now, "Abomination").actions), { spent, targets: now?.targets });
   await press(ball.usage, '.gscc-target:has-text("CC Knight") [data-gscc="apply"]');
   now = await card(ball.usage);
   check("Apply after a save takes the half", await hp("CC Knight") === 188 && /Applied 12 Undo/.test(row(now, "Knight").actions), now?.targets);
@@ -558,6 +559,7 @@ try {
   await luck(0.5);
   await target();
   const loose = await use("CC Stench", { actor: "CC Abomination" });
+  check("no ½ when a success means no damage", !/½/.test(now.targets[0].actions), now.targets);
   await page.evaluate(() => cc.select("CC Ghoul"));
   await pressAndRoll(loose.usage, '[data-gscc="saves"]');
   now = await card(loose.usage);
@@ -827,7 +829,7 @@ try {
       canvas.tokens.releaseAll();
       return { id, card: cc.card(id), hp: cc.hp("CC Knight") };
     }).catch(e => ({ error: e.message }));
-    check("Mass Roller: its damage has the card, without a second Apply", /^12 Cold/.test(mass.card?.tiles[0]) && !mass.card.targets.length && mass.hp === 188, mass);
+    check("Mass Roller: its damage has the card, without a second Apply", /^12 Cold/.test(mass.card?.tiles[0]) && !mass.card.targets.length && mass.hp === 188 && !mass.card.portrait, mass);
     if ( mass.id ) await shotCard(mass.id, "28-mass-roller");
     await page.evaluate(() => cc.heal());
   }

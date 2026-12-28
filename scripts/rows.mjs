@@ -105,19 +105,20 @@ function drawTarget({ host, ready, usage }, { target, actor, key, state, save, e
     h("span.gscc-done", {}, icon("fa-check"), appliedText(entry)),
     undoable(ready, key) ? h("button", { "data-gscc": "undo", "data-key": key }, t("Targets.Undo")) : null,
     canApply ? moreButton(host) : null);
+  else if ( result && share && !result.amount && !(result.temp > 0) ) buttons.push(moreButton(host)); // Immune: nothing to apply.
   else if ( result && (state !== "rolling") ) {
     const heals = ready.system.isHealing;
     if ( share ) buttons.push(h(`button.gscc-apply${heals ? ".gscc-heal" : ""}`, { "data-gscc": "apply", "data-uuid": actor.uuid, "data-share": share }, applyText(result)));
     if ( share < 1 ) buttons.push(h("button", { "data-gscc": "apply", "data-uuid": actor.uuid, "data-share": 1, "aria-label": t("Targets.FullHint"), "data-tooltip": true }, t("Targets.Full")));
-    else if ( !heals ) buttons.push(h("button", { "data-gscc": "apply", "data-uuid": actor.uuid, "data-share": 0.5, "aria-label": t("Targets.Half"), "data-tooltip": true }, "½"));
+    else if ( !heals && (ready.system.onSave !== "none") ) buttons.push(h("button", { "data-gscc": "apply", "data-uuid": actor.uuid, "data-share": 0.5, "aria-label": t("Targets.Half"), "data-tooltip": true }, "½"));
     buttons.push(moreButton(host));
   }
   const missed = ["miss", "fumble"].includes(state) || (!share && (state === "saved"));
-  const said = state ? h("b", save ? { "data-tooltip": foundry.utils.escapeHTML(save.formula) } : {}, t(`Outcome.${state}`, { total: save?.total })) : null;
-  const row = h(`div.gscc-target${state ? `.gscc-${state}` : ""}${missed ? ".gscc-missed" : ""}${waiting || canResist ? ".gscc-two-lines" : ""}`, {}, face(target.img),
+  const said = state ? h("b", save ? { "data-tooltip": foundry.utils.escapeHTML(save.formula) } : {}, t(`Outcome.${(state === "saved") && save?.resisted ? "resisted" : state}`, { total: save?.total })) : null;
+  const row = h(`div.gscc-target${state ? `.gscc-${state}` : ""}${missed ? ".gscc-missed" : ""}${(waiting || canResist) && (buttons.length > 1) ? ".gscc-two-lines" : ""}`, {}, face(target.img),
     h("div.gscc-who", { "data-actor-uuid": target.actor ?? actor?.uuid, "data-token-uuid": target.token },
       h("strong", {}, target.name),
-      (said || facts.length) ? h("span.gscc-state", {}, said, (said && facts.length) ? " " : null, facts.join(", ")) : null),
+      (said || facts.length) ? h("span.gscc-state", {}, said, (said && facts.length) ? (showAC ? " " : ", ") : null, facts.join(", ")) : null),
     buttons.length ? h("div.gscc-actions", {}, ...buttons) : null);
   const who = row.querySelector(".gscc-who");
   who.addEventListener("click", host._onTargetMouseDown.bind(host));

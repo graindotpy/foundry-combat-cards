@@ -29,7 +29,8 @@ export function savesOf(host) {
     // What it does to the damage doesn't depend on who may be told, just as in dnd5e's own damage tray.
     const saved = (state !== "rolling")
       && (saveState({ total: roll.total, target: roll.options.target, resisted: message.system.forceSuccess, showResult: true }) === "saved");
-    found.set(token ?? actor, { message, token, actor, total: roll.total, formula: roll.formula, state, saved });
+    found.set(token ?? actor, { message, token, actor, total: roll.total, formula: roll.formula, state, saved,
+      resisted: !!message.system.forceSuccess });
   }
   return [...found.values()];
 }

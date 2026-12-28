@@ -27,6 +27,7 @@
   "GSCC.Outcome.critical": "Critical hit",
   "GSCC.Outcome.fumble": "Critical miss",
   "GSCC.Outcome.saved": "Saved {total}",
+  "GSCC.Outcome.resisted": "Resisted {total}",
   "GSCC.Outcome.failed": "Failed {total}",
   "GSCC.Outcome.rolled": "Rolled {total}",
   "GSCC.Outcome.rolling": "Rolling…",
