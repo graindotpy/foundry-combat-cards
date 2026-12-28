@@ -913,14 +913,19 @@ try {
       cc.target("CC Knight");
     });
     await settle(3000);
-    ids = await page.evaluate(() => [...cc.ids()]);
-    const clicked = await page.evaluate(async () => {
-      const buttons = ui.ARGON.components.main.flatMap(p => p._buttons ?? []);
+    // Argon draws its bar in its own time, and again when it's bound to a token.
+    const findButton = () => {
+      const buttons = (ui.ARGON.components?.main ?? []).flatMap(p => p._buttons ?? []);
       const flat = buttons.flatMap(b => [b, ...(b.panel?._buttons ?? [])]);
-      const b = flat.find(b => b.item?.name === "CC Cleaver" || b.activity?.item?.name === "CC Cleaver");
-      if ( !b ) return false;
-      b.element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
-      return true;
+      return flat.find(b => (b.item?.name === "CC Cleaver" || b.activity?.item?.name === "CC Cleaver") && b.element?.isConnected);
+    };
+    await page.evaluate(`cc.argonButton = ${findButton}`);
+    await page.waitForFunction(() => !!cc.argonButton(), null, { timeout: 15000 }).catch(() => {});
+    ids = await page.evaluate(() => [...cc.ids()]);
+    const clicked = await page.evaluate(() => {
+      const b = cc.argonButton();
+      b?.element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+      return !!b;
     });
     const asked = clicked && await page.waitForSelector(POPUP, { timeout: 8000 }).then(() => true, () => false);
     if ( asked ) {
