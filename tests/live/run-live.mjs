@@ -204,9 +204,23 @@ try {
   };
   const luck = (...values) => page.evaluate(values => cc.luck(...values), values);
   const target = (...names) => page.evaluate(names => cc.target(...names), names);
-  const card = (id, on = page, root) => on.evaluate(({ id, root }) => cc.card(id, root), { id, root });
+  /** A message's card, or an empty one marked `none`, so one missing card fails its check and not the rest of the run. */
+  const card = async (id, on = page, root) => (await on.evaluate(({ id, root }) => cc.card(id, root), { id, root }))
+    ?? { none: true, total: "", label: "", tiles: [], targets: [], effects: [] };
   const at = (id, selector = "") => `#chat .chat-message[data-message-id="${id}"] .gscc-card ${selector}`;
-  const press = async (id, selector, on = page) => { await on.locator(at(id, selector)).first().click(); await settle(900, on); };
+  /** Click something on a card. If it isn't there, that's a failed check and the run goes on. */
+  const click = async (id, selector, on = page) => {
+    try { await on.locator(at(id, selector)).first().click({ timeout: 6000 }); return true; }
+    catch { check(`${phase}: ${selector} can be clicked`, false, await card(id, on)); return false; }
+  };
+  const press = async (id, selector, on = page) => { await click(id, selector, on); await settle(900, on); };
+  /** Confirm dnd5e's popup. */
+  const confirm = async (on = page, button = "normal") => {
+    try {
+      await on.waitForSelector(POPUP, { timeout: 8000 }); await settle(300, on);
+      await on.click(`${POPUP} button[data-action="${button}"]`, { timeout: 4000 });
+    } catch { check(`${phase}: dnd5e's popup opens`, false); }
+  };
   const hp = name => page.evaluate(name => cc.hp(name), name);
   const shotCard = (id, name, on = page) => on.locator(`#chat .chat-message[data-message-id="${id}"]`).first().screenshot({ path: join(SHOTS, `${name}.png`) }).catch(e => console.log(`(no screenshot ${name}: ${e.message.split("\n")[0]})`));
   const shot = (name, on = page) => on.screenshot({ path: join(SHOTS, `${name}.png`) });
@@ -330,7 +344,7 @@ try {
   await shotCard(first.attack, "3-applied");
   await press(first.attack, '[data-gscc="undo"]');
   check("Undo gives it back", await hp("CC Abomination") === 200 && /^Apply 26/.test((await card(first.attack)).targets[0].actions));
-  await press(first.attack, '[data-gscc="half"]');
+  await press(first.attack, '[data-gscc="apply"][data-share="0.5"]');
   const half = 200 - await hp("CC Abomination");
   check("½ takes half", half >= 12 && half <= 13 && new RegExp(`Applied ${half}`).test((await card(first.attack)).targets[0].actions), String(half));
   await page.evaluate(() => cc.heal());
@@ -470,19 +484,19 @@ try {
       await cc.activity(item, actor).use({}, { configure: false }, {});
       return ids;
     }, { item, actor });
-    if ( popup ) { await on.waitForSelector(POPUP, { timeout: 10000 }); await settle(250, on); await on.click(`${POPUP} button[data-action="${button}"]`); }
-    await on.waitForFunction(({ before, damage }) => { const s = cc.since(before); return s.usage && (!damage || s.damage || s.healing); }, { before, damage }, { timeout: 15000 });
+    if ( popup ) await confirm(on, button);
+    await on.waitForFunction(({ before, damage }) => { const s = cc.since(before); return s.usage && (!damage || s.damage || s.healing); }, { before, damage }, { timeout: 12000 })
+      .catch(() => check(`${phase}: ${item} posts its messages`, false));
     await settle(900, on);
     const popups = await on.locator(POPUP).count();
     const s = await on.evaluate(before => cc.since(before), before);
-    return { usage: s.usage[0], damage: (s.damage ?? s.healing)?.at(-1), popups, counts: Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.length])) };
+    return { usage: s.usage?.[0], damage: (s.damage ?? s.healing)?.at(-1), popups, counts: Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.length])) };
   };
   const row = (c, name) => c?.targets.find(t => t.text.includes(name)) ?? { text: "", actions: "" };
   /** Click something that opens dnd5e's popup, and confirm it. */
   const pressAndRoll = async (id, selector, on = page) => {
-    await on.locator(at(id, selector)).first().click();
-    await on.waitForSelector(POPUP, { timeout: 10000 }); await settle(300, on);
-    await on.click(`${POPUP} button[data-action="normal"]`); await settle(1300, on);
+    if ( await click(id, selector, on) ) await confirm(on);
+    await settle(1300, on);
   };
   await luck(0.5);
   await target("CC Abomination", "CC Knight");
@@ -585,9 +599,7 @@ try {
   check("a feature that only deals damage has the card", burst.counts.damage === 1 && /^6 Thunder/.test(now?.tiles[0]) && /^Apply 6 ½/.test(now.targets[0].actions), now);
   await press(burst.usage, ".gscc-toggle");
   before = await page.evaluate(() => [...cc.ids()]);
-  await page.locator(at(burst.usage, ".gscc-details .roll-link, .gscc-details [data-type='damage']")).first().click();
-  await page.waitForSelector(POPUP, { timeout: 10000 }); await settle(300);
-  await page.click(`${POPUP} button[data-action="normal"]`); await settle(1300);
+  await pressAndRoll(burst.usage, ".gscc-details .roll-link");
   const linked = await page.evaluate(b => cc.since(b), before);
   const linkCard = await card(linked.damage?.[0]);
   check("damage from a link in the description is a card of its own", /^3 Cold/.test(linkCard?.tiles[0]) && !linkCard.native && /^Apply 3/.test(linkCard.targets[0]?.actions) && /^6 Thunder/.test((await card(burst.usage)).tiles[0]), linkCard);
@@ -597,9 +609,7 @@ try {
   await page.evaluate(id => game.messages.get(id).update({ timestamp: Date.now() - 180000 }), ball.damage); await settle(600);
   before = await page.evaluate(() => [...cc.ids()]);
   await press(ball.usage, ".gscc-toggle");
-  await page.locator(at(ball.usage, '.gscc-details button[data-action="rollDamage"]')).first().click();
-  await page.waitForSelector(POPUP, { timeout: 10000 }); await settle(300);
-  await page.click(`${POPUP} button[data-action="normal"]`); await settle(1300);
+  await pressAndRoll(ball.usage, '.gscc-details button[data-action="rollDamage"]');
   await press(ball.usage, ".gscc-toggle");
   const later = await page.evaluate(b => cc.since(b), before);
   const laterCard = await card(later.damage?.[0]);
@@ -735,7 +745,7 @@ try {
   const own = await attack("CC Cleaver");
   check("and the damage still rolls by itself", own.counts.damage === 1 && await page.evaluate(id => cc.shown(id), own.damage), own.counts);
   await setting("cards", true); await settle(1500);
-  check("switching back redraws them all", !!(await card(first.attack)) && !!(await card(own.attack)));
+  check("switching back redraws them all", !(await card(first.attack)).none && !(await card(own.attack)).none);
 
   phase = "when drawing fails";
   await target("CC Abomination");
@@ -786,7 +796,7 @@ try {
       const id = await prompt(item); await settle(600);
       const before = await page.evaluate(() => [...cc.ids()]);
       await page.locator(`#chat .chat-message[data-message-id="${id}"] [data-gsma="use"]`).click();
-      if ( popup ) { await page.waitForSelector(POPUP, { timeout: 10000 }); await settle(300); await page.click(`${POPUP} button[data-action="normal"]`); }
+      if ( popup ) await confirm();
       await settle(2000);
       const s = await page.evaluate(b => cc.since(b), before);
       return { ...s, own: await page.evaluate(({ s }) => ["attack", "damage", "healing"].flatMap(t => s[t] ?? []).every(id => game.messages.get(id)._source.system.origin === s.usage?.[0]), { s }) };
