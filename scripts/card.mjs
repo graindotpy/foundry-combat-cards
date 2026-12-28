@@ -21,7 +21,9 @@ export function drawCard(host, html) {
   const usage = usageFor(host);
   const view = { host, damage, usage, ready: isDamage(damage) && !rolling(damage) ? damage : null, rows: rowsOf(host, damage, usage) };
   const fumbled = (host.type === "attack") && !view.rows.length && host.system.displayResult && host.rolls[0].isFumble;
-  const onSave = damage?.system.onSave ?? usage?.getAssociatedActivity()?.damage?.onSave;
+  // dnd5e says "half" by default, also for a save against something that deals no damage.
+  const deals = usage?.getAssociatedActivity()?.damage;
+  const onSave = damage?.system.onSave ?? (deals?.parts?.length ? deals.onSave : null);
   // The header comes last: it takes elements out of dnd5e's message, which has to stay whole if anything else fails.
   const named = nameOf(view, html);
   const body = [

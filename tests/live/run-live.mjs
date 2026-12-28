@@ -577,7 +577,7 @@ try {
   await page.evaluate(() => cc.tok("CC Knight").actor.update({ "system.attributes.hp.value": 100 }));
   const mend = await use("CC Mend", { popup: true });
   now = await card(mend.usage);
-  check("healing has the card, once, with Heal for the target", mend.counts.healing === 1 && /^\d+ Healing 2d4/.test(now?.tiles[0]) && /^Heal \d+/.test(now.targets[0].actions) && !/½/.test(now.targets[0].actions), now);
+  check("healing has the card, once, with Heal for the target", mend.counts.healing === 1 && /^\d+ Hit Points 2d4/.test(now?.tiles[0]) && /^Heal \d+/.test(now.targets[0].actions) && !/½/.test(now.targets[0].actions), now);
   await shotCard(mend.usage, "23-healing");
   const healed = Number(/\d+/.exec(now?.targets[0].actions)?.[0]);
   await press(mend.usage, '[data-gscc="apply"]');
@@ -813,7 +813,7 @@ try {
     const promptCard = await card(viaPrompt.usage?.[0]);
     check("Monster Prompts: Use on a save gives one card with its damage", viaPrompt.usage?.length === 1 && viaPrompt.damage?.length === 1 && viaPrompt.own && promptCard?.tiles.length === 1 && /^Save Apply/.test(promptCard.targets[0].actions), { ...viaPrompt, promptCard });
     await shot("27-monster-prompts");
-    const mendPrompt = await clickUse("CC Mend", true);
+    const mendPrompt = await clickUse("CC Vigor", true);
     check("and so does Use on healing", mendPrompt.own && (await card(mendPrompt.usage?.[0]))?.tiles.length === 1 && !(await page.evaluate(id => cc.shown(id), mendPrompt.healing?.[0])), mendPrompt);
   }
   if ( !skip("mass-roller", "its damage") ) {
@@ -830,6 +830,25 @@ try {
     check("Mass Roller: its damage has the card, without a second Apply", /^12 Cold/.test(mass.card?.tiles[0]) && !mass.card.targets.length && mass.hp === 188, mass);
     if ( mass.id ) await shotCard(mass.id, "28-mass-roller");
     await page.evaluate(() => cc.heal());
+  }
+  if ( !skip("icc-automation", "its turn damage") ) {
+    const aura = await page.evaluate(async () => {
+      const boss = cc.tok("CC Abomination"), ids = [...cc.ids()];
+      await boss.actor.items.getName("CC Stench").update({ "flags.icc-automation.auto": { type: "aura", when: "turnEnd", radius: 500, formula: "2d8", damageType: "necrotic",
+        save: { ability: "con", dc: 17, onSave: "half" } } });
+      const combat = await Combat.create({ scene: canvas.scene.id, active: true });
+      await combat.createEmbeddedDocuments("Combatant", ["CC Abomination", "CC Knight"].map((n, i) => ({ tokenId: cc.tok(n).id, sceneId: canvas.scene.id, actorId: cc.tok(n).actorId, initiative: 20 - i })));
+      await combat.startCombat();
+      await combat.nextTurn();
+      await new Promise(r => setTimeout(r, 2500));
+      const id = cc.since(ids).damage?.[0];
+      await combat.delete();
+      await boss.actor.items.getName("CC Stench").update({ "flags.icc-automation.auto": _del });
+      return { id, text: cc.li(id)?.querySelector(".gscc-text")?.innerText, card: cc.card(id) };
+    });
+    check("ICC Automation: an aura's damage is the same card, with everyone in range and Apply", aura.card?.name === "CC Stench" && /^\d+ Necrotic 2d8/.test(aura.card.tiles[0])
+      && /^Each creature within 500 ft makes a DC 17/.test(aura.text) && /^Apply \d+ ½/.test(row(aura.card, "CC Knight").actions), aura);
+    if ( aura.id ) await shotCard(aura.id, "29-icc-automation");
   }
   if ( !skip("chat-trigger", "crit cut-ins") ) {
     await luck(0, 0.5);
